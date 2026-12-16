@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export const metadata = {
   title: "利用規約 | 今日のタスク",
 };
@@ -66,9 +68,9 @@ export default function TermsPage() {
       </section>
 
       <div className="mt-12 pt-6 border-t border-gray-200">
-        <a href="/" className="text-sm text-blue-600 hover:underline">
+        <Link href="/" className="text-sm text-blue-600 hover:underline">
           ← トップページに戻る
-        </a>
+        </Link>
       </div>
     </div>
     </div>
