@@ -1,0 +1,69 @@
+{
+  "description": "T1 completedMin を省いた。完了タスクは返さず、completedMin は null",
+  "operationId": "getSnapshot",
+  "requestValid": true,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/snapshot",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "lists": [
+        {
+          "id": "MTIzNDU2Nzg5",
+          "title": "畑",
+          "updatedAt": "2026-12-15T03:12:00Z"
+        },
+        {
+          "id": "OTg3NjU0MzIx",
+          "title": "買い物",
+          "updatedAt": "2026-12-14T22:40:00Z"
+        }
+      ],
+      "tasks": [
+        {
+          "id": "dGFzay0x",
+          "listId": "MTIzNDU2Nzg5",
+          "title": "玉ねぎの苗を植える",
+          "notes": "マルチを先に張る",
+          "status": "needsAction",
+          "due": "2026-12-17",
+          "completedAt": null,
+          "parentId": null,
+          "position": "00000000000000000003",
+          "updatedAt": "2026-12-15T03:12:00Z",
+          "etag": "\"LTE2MjU0\"",
+          "webViewLink": null
+        },
+        {
+          "id": "dGFzay01",
+          "listId": "OTg3NjU0MzIx",
+          "title": "電池（単3）",
+          "notes": "https://example.com/battery",
+          "status": "needsAction",
+          "due": null,
+          "completedAt": null,
+          "parentId": null,
+          "position": "00000000000000000000",
+          "updatedAt": "2026-12-14T22:40:00Z",
+          "etag": "\"LTE2MzEx\"",
+          "webViewLink": null
+        }
+      ],
+      "completedMin": null,
+      "fetchedAt": "2026-12-16T12:00:00Z",
+      "truncated": false
+    }
+  }
+}

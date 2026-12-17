@@ -1,0 +1,42 @@
+{
+  "description": "T5 別のリストの先頭へ移した。タスクIDは変わらない",
+  "operationId": "moveTask",
+  "requestValid": true,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/lists/MTIzNDU2Nzg5/tasks/dGFzay0x/move",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "destinationListId": "OTg3NjU0MzIx",
+      "previousId": null
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "task": {
+        "id": "dGFzay0x",
+        "listId": "OTg3NjU0MzIx",
+        "title": "玉ねぎの苗を植える",
+        "notes": "マルチを先に張る",
+        "status": "needsAction",
+        "due": "2026-12-17",
+        "completedAt": null,
+        "parentId": null,
+        "position": "00000000000000000000",
+        "updatedAt": "2026-12-16T12:10:00Z",
+        "etag": "\"LTE2NjAw\"",
+        "webViewLink": null
+      }
+    }
+  }
+}

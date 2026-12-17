@@ -1,0 +1,33 @@
+{
+  "description": "T1 一部のリストの取得に失敗したので全体を 502 にした（D6）。アプリはキャッシュを出したまま再試行する",
+  "operationId": "getSnapshot",
+  "requestValid": true,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/snapshot",
+    "query": {
+      "completedMin": "2026-12-15T15:00:00Z"
+    },
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 502,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "error": {
+        "code": "UPSTREAM_ERROR",
+        "message": "tasks.list failed for 1 of 3 lists",
+        "field": null,
+        "retryable": true,
+        "requestId": "01JFXK3Q8V2N7T"
+      }
+    }
+  }
+}

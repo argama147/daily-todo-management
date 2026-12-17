@@ -1,0 +1,43 @@
+{
+  "description": "T4 Undo の逆操作で、タイトル・メモ・期限をまとめて戻した",
+  "operationId": "updateTask",
+  "requestValid": true,
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/lists/MTIzNDU2Nzg5/tasks/dGFzay0x",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "title": "玉ねぎの苗を植える",
+      "notes": "マルチを先に張る",
+      "due": "2026-12-17"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "task": {
+        "id": "dGFzay0x",
+        "listId": "MTIzNDU2Nzg5",
+        "title": "玉ねぎの苗を植える",
+        "notes": "マルチを先に張る",
+        "status": "needsAction",
+        "due": "2026-12-17",
+        "completedAt": null,
+        "parentId": null,
+        "position": "00000000000000000003",
+        "updatedAt": "2026-12-16T12:08:00Z",
+        "etag": "\"LTE2NTMw\"",
+        "webViewLink": null
+      }
+    }
+  }
+}

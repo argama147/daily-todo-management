@@ -1,0 +1,33 @@
+{
+  "description": "どのエンドポイントでも、X-App-Version が古すぎると 426 を返す（D11）。例は T1。アプリは更新を促す",
+  "operationId": "getSnapshot",
+  "requestValid": true,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/snapshot",
+    "query": {
+      "completedMin": "2026-12-15T15:00:00Z"
+    },
+    "headers": {
+      "X-App-Version": "0.9.0+1",
+      "Authorization": "Bearer at_example_access_0001"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 426,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "error": {
+        "code": "UPGRADE_REQUIRED",
+        "message": "app version 0.9.0+1 is no longer supported",
+        "field": null,
+        "retryable": false,
+        "requestId": "01JFXK3Q8V2N7T"
+      }
+    }
+  }
+}

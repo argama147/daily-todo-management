@@ -1,0 +1,843 @@
+openapi: 3.1.0
+info:
+  title: 今日のタスク BFF API（モバイル版 /api/v1）
+  version: 1.0.0
+  summary: モバイル版（Android、KMP）が使う BFF の API 契約
+  description: |
+    モバイル版が使う BFF の API 契約です。このファイルが契約の正です（D13）。
+    決めた経緯と理由は mobile/docs/api-contract.md（D1〜D13）にあります。
+
+    - パスの頭は /api/v1（D1）。Web版と Chrome 拡張の /api/tasks はこのファイルの対象外です。
+    - 認証は Bearer のアプリ用セッションだけ（D2、D10）。A1・A2 だけは Bearer なしで呼びます。
+    - JSON は UTF-8、キーは camelCase です。
+    - 応答では値がない項目も省かず null を返します。PATCH では「キーがない＝変えない」「null＝消す」です。
+    - 端末は知らない項目を無視します。項目の追加は同じバージョンのまま行い、名前の変更・削除・意味の変更は /api/v2 にします。
+    - 期限（due）は "YYYY-MM-DD" の日付だけです。時刻（completedAt、updatedAt など）は RFC 3339 の UTC（末尾 Z）です。
+    - BFF はタイムゾーンを受け取りません。区分は端末のタイムゾーンで端末が決めます（D9）。
+    - 端末は X-App-Version を毎回送り、BFF は古すぎる版に 426 UPGRADE_REQUIRED を返します（D11）。
+    - BFF はすべての応答に X-Request-Id を付け、エラーの requestId にも同じ値を入れます。
+
+    要求と応答の例は api/fixtures/ にあります。
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: /
+    description: BFF と同じオリジン。手元では wrangler dev（既定は http://localhost:8787）、本番の URL はデプロイの作業で決める
+tags:
+  - name: auth
+    description: サインイン、セッションの更新、サインアウト（A1〜A3）
+  - name: tasks
+    description: リストとタスクの取得と操作（T1〜T6）
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/auth/google:
+    post:
+      operationId: authGoogle
+      summary: A1 サインイン
+      description: |
+        Play services の AuthorizationClient で受け取った serverAuthCode を渡してサインインし、
+        アプリ用セッションを受け取ります。BFF は Google と交換した refresh_token を保管し、
+        Google のトークンは端末に返しません。
+      tags: [auth]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/XAppVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthGoogleRequest'
+      responses:
+        '200':
+          description: サインインできた
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: AUTH_CODE_INVALID（Google との交換に失敗した。コードの期限切れ、使用済み）
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/auth/refresh:
+    post:
+      operationId: authRefresh
+      summary: A2 セッションの更新
+      description: |
+        refreshToken を渡して新しい accessToken と refreshToken を受け取ります。
+        refreshToken は毎回新しくなり（寿命90日）、渡した古いものは使えなくなります（D2）。
+      tags: [auth]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/XAppVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthRefreshRequest'
+      responses:
+        '200':
+          description: 更新できた
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionTokens'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: SESSION_EXPIRED（refreshToken が無効）、または REAUTH_REQUIRED（Google 側で許可が取り消された）
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/auth/signout:
+    post:
+      operationId: authSignout
+      summary: A3 サインアウト
+      description: |
+        このセッションを BFF から消します。Google の許可は取り消しません（D3）。
+        ボディは送りません。
+      tags: [auth]
+      parameters:
+        - $ref: '#/components/parameters/XAppVersion'
+      responses:
+        '204':
+          description: サインアウトした
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/snapshot:
+    get:
+      operationId: getSnapshot
+      summary: T1 一覧をまとめて取る
+      description: |
+        リスト一覧、未完了の全タスク、completedMin 以降に完了したタスクを一度に返します。
+        tasks はリストをまたいだ1つの配列で、順番に意味はありません。並べ分けは端末の TaskCategorizer で行います。
+
+        - completedMin を省くと完了タスクは返しません。
+        - BFF は Google の nextPageToken を最後まで追います。1リスト1,000件を超えたら打ち切り、truncated を true にします（D4）。
+        - 一部のリストの取得に失敗したら、全体を 502 UPSTREAM_ERROR にします（D6）。
+        - 削除済みと割り当てタスクは返しません（D12）。
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/XAppVersion'
+        - name: completedMin
+          in: query
+          required: false
+          description: |
+            この時刻以降に完了したタスクも返す（RFC 3339 の UTC）。期限別の「今日完了」なら端末のタイムゾーンの今日0時、
+            リスト別なら7日前の0時を渡します（D5）。
+          schema:
+            $ref: '#/components/schemas/Instant'
+      responses:
+        '200':
+          description: 一覧
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/lists:
+    get:
+      operationId: listTaskLists
+      summary: T2 リスト一覧だけを取る
+      description: 共有から追加するときなど、一覧を取り直さずにリストを選ばせたい場面で使います。
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/XAppVersion'
+      responses:
+        '200':
+          description: リスト一覧
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/lists/{listId}/tasks:
+    parameters:
+      - $ref: '#/components/parameters/ListId'
+    post:
+      operationId: createTask
+      summary: T3 タスクの追加
+      description: |
+        作ったタスクを丸ごと返すので、端末は楽観的更新の仮のIDをすぐ本物に差し替えられます。
+        初版は parentId と並びの位置を受けず、Google の既定どおりリストの先頭に入ります。
+        初版は二重作成を防ぎません（D8）。
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/XAppVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+      responses:
+        '201':
+          description: 追加できた
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/lists/{listId}/tasks/{taskId}:
+    parameters:
+      - $ref: '#/components/parameters/ListId'
+      - $ref: '#/components/parameters/TaskId'
+    patch:
+      operationId: updateTask
+      summary: T4 タスクの変更、完了と取消
+      description: |
+        変える項目だけを送り、更新後のタスクを返します。キーがない項目は変えず、null は消すことを表します。
+        空のボディは 400 INVALID_ARGUMENT です。リストの移動は T5 で行います。
+        同じタスクを別の端末で変えていても、初版は後から送ったほうで上書きします（D7）。
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/XAppVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTaskRequest'
+      responses:
+        '200':
+          description: 変更できた
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    delete:
+      operationId: deleteTask
+      summary: T6 タスクの削除
+      description: |
+        ボディなしで呼びます。既に消えているタスクも 204 を返すので、送り直しても安全です。
+        端末は Snackbar の取り消しの猶予が過ぎてから呼びます（Q8）。削除したタスクを戻す API はありません。
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/XAppVersion'
+      responses:
+        '204':
+          description: 削除した（既に消えていたときも同じ）
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/lists/{listId}/tasks/{taskId}/move:
+    parameters:
+      - $ref: '#/components/parameters/ListId'
+      - $ref: '#/components/parameters/TaskId'
+    post:
+      operationId: moveTask
+      summary: T5 別のリストへの移動と、手動順の並べ替え
+      description: |
+        Google の tasks.move を呼びます。移動してもタスクIDは変わりません。
+        同じリストの中での並べ替えでは、BFF が今の親を引き継いで呼びます（初版は parentId を受けない）。
+        Google の移動の制限に当たったら 400 MOVE_NOT_ALLOWED です。
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/XAppVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveTaskRequest'
+      responses:
+        '200':
+          description: 移動できた（新しい listId と position を持つタスク）
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: A1・A2 で受け取った不透明な accessToken（寿命15分、D2）。
+  parameters:
+    XAppVersion:
+      name: X-App-Version
+      in: header
+      required: true
+      description: アプリの版（versionName と versionCode を + でつないだもの）。古すぎる版には 426 を返す（D11）。
+      schema:
+        type: string
+        minLength: 1
+        examples:
+          - 1.0.0+1
+    ListId:
+      name: listId
+      in: path
+      required: true
+      description: Google のタスクリストID
+      schema:
+        type: string
+        minLength: 1
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      description: Google のタスクID
+      schema:
+        type: string
+        minLength: 1
+  headers:
+    XRequestId:
+      description: BFF が付ける要求ごとのID。エラーの requestId と同じ値。
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    RetryAfter:
+      description: やり直すまでに待つ秒数
+      required: true
+      schema:
+        type: integer
+        minimum: 0
+  responses:
+    BadRequest:
+      description: |
+        INVALID_ARGUMENT（項目の不足、長すぎる、形が違う。field に項目名）、
+        または MOVE_NOT_ALLOWED（T5 で Google の移動の制限に当たった）
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: |
+        UNAUTHENTICATED（accessToken の期限切れ・不正。A2 で更新して1回だけやり直す）、
+        または REAUTH_REQUIRED（Google 側で許可が取り消された、Google の refresh_token が失効した）
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: SCOPE_MISSING（tasks の許可がない）
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: NOT_FOUND（タスクやリストがない。別の端末で消えた）
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    UpgradeRequired:
+      description: UPGRADE_REQUIRED（アプリが古い、D11）
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RateLimited:
+      description: RATE_LIMITED（BFF か Google の回数制限）
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Internal:
+      description: INTERNAL（BFF の不具合）
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    UpstreamError:
+      description: UPSTREAM_ERROR（Google が失敗した、時間切れ。T1 では一部のリストの失敗も含む、D6）
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unavailable:
+      description: UNAVAILABLE（BFF の停止中）
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    LocalDate:
+      description: 日付だけ（"YYYY-MM-DD"）。Kotlin では kotlinx-datetime の LocalDate。
+      type: string
+      format: date
+      examples:
+        - '2026-12-17'
+    Instant:
+      description: RFC 3339 の UTC の時刻（末尾 Z）。Kotlin では Instant。
+      type: string
+      format: date-time
+      pattern: Z$
+      examples:
+        - '2026-12-15T03:12:00Z'
+    TaskStatus:
+      type: string
+      enum:
+        - needsAction
+        - completed
+    TaskList:
+      type: object
+      additionalProperties: false
+      required: [id, title, updatedAt]
+      properties:
+        id:
+          description: Google のタスクリストID
+          type: string
+          minLength: 1
+        title:
+          description: リスト名。空なら "" のまま返し、「(無題のリスト)」の表示は端末で出す。
+          type: string
+        updatedAt:
+          $ref: '#/components/schemas/Instant'
+    Task:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - listId
+        - title
+        - notes
+        - status
+        - due
+        - completedAt
+        - parentId
+        - position
+        - updatedAt
+        - etag
+        - webViewLink
+      properties:
+        id:
+          description: Google のタスクID。移動しても変わらない。
+          type: string
+          minLength: 1
+        listId:
+          description: 入っているリストのID
+          type: string
+          minLength: 1
+        title:
+          description: 1024文字まで。空なら "" のまま返し、「(タイトルなし)」は端末で出す。
+          type: string
+          maxLength: 1024
+        notes:
+          description: メモ。8192文字まで。
+          type: [string, 'null']
+          maxLength: 8192
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        due:
+          description: 期限の日付。null は期限なし。
+          oneOf:
+            - $ref: '#/components/schemas/LocalDate'
+            - type: 'null'
+        completedAt:
+          description: 完了した時刻。「今日完了」は端末のタイムゾーンの日付にして決める。
+          oneOf:
+            - $ref: '#/components/schemas/Instant'
+            - type: 'null'
+        parentId:
+          description: 親タスクのID
+          type: [string, 'null']
+        position:
+          description: 同じ親の中での並び順。文字列として辞書順に比べる。
+          type: string
+        updatedAt:
+          $ref: '#/components/schemas/Instant'
+        etag:
+          description: 版を表す値。初版は返すだけで使わない（D7）。
+          type: string
+        webViewLink:
+          description: Google Tasks の画面を開く URL。初版は使わない。
+          type: [string, 'null']
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, email, name, pictureUrl]
+      properties:
+        id:
+          description: Google の sub
+          type: string
+          minLength: 1
+        email:
+          type: string
+          format: email
+        name:
+          type: [string, 'null']
+        pictureUrl:
+          type: [string, 'null']
+    AuthGoogleRequest:
+      type: object
+      additionalProperties: false
+      required: [serverAuthCode, platform]
+      properties:
+        serverAuthCode:
+          description: Play services の AuthorizationClient で受け取った認可コード
+          type: string
+          minLength: 1
+        platform:
+          type: string
+          enum:
+            - android
+    AuthRefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          minLength: 1
+    SessionTokens:
+      type: object
+      additionalProperties: false
+      required: [accessToken, accessTokenExpiresAt, refreshToken]
+      properties:
+        accessToken:
+          description: 不透明な accessToken（寿命15分）
+          type: string
+          minLength: 1
+        accessTokenExpiresAt:
+          $ref: '#/components/schemas/Instant'
+        refreshToken:
+          description: 使うたびに新しくなる refreshToken（寿命90日）
+          type: string
+          minLength: 1
+    AuthSession:
+      description: A1 の応答。SessionTokens に user を足した形。
+      type: object
+      additionalProperties: false
+      required: [accessToken, accessTokenExpiresAt, refreshToken, user]
+      properties:
+        accessToken:
+          type: string
+          minLength: 1
+        accessTokenExpiresAt:
+          $ref: '#/components/schemas/Instant'
+        refreshToken:
+          type: string
+          minLength: 1
+        user:
+          $ref: '#/components/schemas/User'
+    Snapshot:
+      type: object
+      additionalProperties: false
+      required: [lists, tasks, completedMin, fetchedAt, truncated]
+      properties:
+        lists:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskList'
+        tasks:
+          description: リストをまたいだ1つの配列。順番に意味はない。
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        completedMin:
+          description: 要求の completedMin。省いたときは null。
+          oneOf:
+            - $ref: '#/components/schemas/Instant'
+            - type: 'null'
+        fetchedAt:
+          $ref: '#/components/schemas/Instant'
+        truncated:
+          description: どれかのリストで1,000件を超えて打ち切ったら true（D4）
+          type: boolean
+    TaskListsResponse:
+      type: object
+      additionalProperties: false
+      required: [lists]
+      properties:
+        lists:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskList'
+    TaskResponse:
+      type: object
+      additionalProperties: false
+      required: [task]
+      properties:
+        task:
+          $ref: '#/components/schemas/Task'
+    CreateTaskRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          description: 必須。空白だけは不可。1024文字まで。
+          type: string
+          minLength: 1
+          maxLength: 1024
+          pattern: \S
+        notes:
+          type: [string, 'null']
+          maxLength: 8192
+        due:
+          description: 期限の日付か null。初期値（表示中の区分に合わせる、Q6）は端末が決める。
+          oneOf:
+            - $ref: '#/components/schemas/LocalDate'
+            - type: 'null'
+    UpdateTaskRequest:
+      description: 変える項目だけを送る。キーがない＝変えない、null＝消す。空のボディは不可。
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title:
+          description: 空にはできない
+          type: string
+          minLength: 1
+          maxLength: 1024
+          pattern: \S
+        notes:
+          description: null でメモを消す
+          type: [string, 'null']
+          maxLength: 8192
+        due:
+          description: null で期限なし
+          oneOf:
+            - $ref: '#/components/schemas/LocalDate'
+            - type: 'null'
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+    MoveTaskRequest:
+      description: どの項目も省略できる。destinationListId を省くと同じリストの中での並べ替え。
+      type: object
+      additionalProperties: false
+      properties:
+        destinationListId:
+          description: 移す先のリストID
+          type: string
+          minLength: 1
+        previousId:
+          description: このタスクの直後に置く。null か省略で先頭。
+          type: [string, 'null']
+    ErrorCode:
+      description: |
+        エラーの種類。端末は code だけを見て AppError に変える。
+        CONFLICT（412）は初版では返さない。etag の照合を入れるときに使う（D7）。
+      type: string
+      enum:
+        - UNAUTHENTICATED
+        - SESSION_EXPIRED
+        - REAUTH_REQUIRED
+        - AUTH_CODE_INVALID
+        - SCOPE_MISSING
+        - INVALID_ARGUMENT
+        - MOVE_NOT_ALLOWED
+        - NOT_FOUND
+        - CONFLICT
+        - UPGRADE_REQUIRED
+        - RATE_LIMITED
+        - INTERNAL
+        - UPSTREAM_ERROR
+        - UNAVAILABLE
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required: [code, message, field, retryable, requestId]
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          description: ログ用の英語の文。画面の文言は code から端末で作る。
+          type: string
+        field:
+          description: INVALID_ARGUMENT のときの項目名。ほかは null。
+          type: [string, 'null']
+        retryable:
+          description: RATE_LIMITED、UPSTREAM_ERROR、UNAVAILABLE で true
+          type: boolean
+        requestId:
+          description: X-Request-Id と同じ値
+          type: string
+          minLength: 1
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorBody'

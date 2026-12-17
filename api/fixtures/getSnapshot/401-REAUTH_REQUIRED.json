@@ -1,0 +1,33 @@
+{
+  "description": "T1 Google 側で許可が取り消された、または Google の refresh_token が失効した。アプリはサインイン画面に戻す",
+  "operationId": "getSnapshot",
+  "requestValid": true,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/snapshot",
+    "query": {
+      "completedMin": "2026-12-15T15:00:00Z"
+    },
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "error": {
+        "code": "REAUTH_REQUIRED",
+        "message": "google authorization was revoked",
+        "field": null,
+        "retryable": false,
+        "requestId": "01JFXK3Q8V2N7T"
+      }
+    }
+  }
+}

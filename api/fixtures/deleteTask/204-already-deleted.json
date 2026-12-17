@@ -1,0 +1,22 @@
+{
+  "description": "T6 既に消えていたタスク。送り直しても 204 を返す",
+  "operationId": "deleteTask",
+  "requestValid": true,
+  "request": {
+    "method": "DELETE",
+    "path": "/api/v1/lists/MTIzNDU2Nzg5/tasks/ZGVsZXRlZA",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 204,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T"
+    },
+    "body": null
+  }
+}

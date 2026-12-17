@@ -2,6 +2,8 @@
 
 > Claude Doc「今日のタスク モバイル版 BFF API契約」から 2026-12-17 に移した版です。これからはこのファイルを正にして、変更は Pull Request で行います。
 
+> **2026-12-18 から、API契約の正は [api/openapi.yaml](../../api/openapi.yaml)（OpenAPI 3.1）です（D13）。** 項目の形・必須かどうか・エラーコードがこの文書と食い違ったら openapi.yaml に合わせます。この文書は決めた内容とその理由の記録として残し、契約を変えるときは openapi.yaml、[api/fixtures/](../../api/fixtures/) の JSON 例、この文書の該当する節を同じ Pull Request で直します。
+
 モバイル版（Android、KMP共有）は新しく作る /api/v1 のBFF API（認証3本とタスク6本）だけを使い、Web版とChrome拡張が使う /api/tasks は今のまま残す案です。BFFはリストと未整列のタスクを返し、期限別・リスト別の並べ分けは共有モデルで行います（Q11）。決めるべき点D1〜D13は2026-12-17にすべて決まり、最後の「決定事項」の節にまとめています。
 
 ## 前提
@@ -351,11 +353,13 @@ retryable は RATE\_LIMITED、UPSTREAM\_ERROR、UNAVAILABLE で true です。�
 
 案Aの置き方（モバイル版は同じリポジトリに置くので（P1）、リポジトリ直下の api/ に置きます）:
 
-- api/openapi.yaml: この文書の内容を OpenAPI 3.1 に書き起こしたもの
+- api/openapi.yaml: この文書の内容を OpenAPI 3.1 に書き起こしたもの。**これが契約の正**（2026-12-18 に作成）
 - api/fixtures/: snapshot、各操作、各エラーの要求と応答の JSON 例。BFF のテストは「応答が OpenAPI に合う」を、Kotlin の commonTest は「例を読んで書き戻すと同じになる」を確かめる
 - api/fixtures/categorize/: 「今日の日付、タイムゾーン、タスク → 区分」の表。Web 用の分類（TypeScript）と TaskCategorizer（Kotlin）の両方で回す
 - 変更の決まり: 項目の追加は互換あり、名前の変更・削除・意味の変更は /api/v2。PR で openapi.yaml の差分をレビューする
-- CI: openapi.yaml の構文チェックを回す。使うツールと版は空のプロジェクトを作るときに決める
+- CI: openapi.yaml の構文チェックを回す。道具は Redocly CLI（recommended のルール、設定は api/redocly.yaml）。CI への組み込みは実装準備の I7
+
+ファイルの形と使い方は [api/README.md](../../api/README.md) にあります。
 
 ## 決定事項
 

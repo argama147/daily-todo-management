@@ -1,0 +1,34 @@
+{
+  "description": "初版では返さない（D7）。etag の照合を入れるときのために、エラーの形だけを置く",
+  "operationId": null,
+  "requestValid": true,
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/lists/MTIzNDU2Nzg5/tasks/dGFzay0x",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "title": "玉ねぎの苗を植える（2列）"
+    }
+  },
+  "response": {
+    "status": 412,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "error": {
+        "code": "CONFLICT",
+        "message": "etag does not match",
+        "field": null,
+        "retryable": false,
+        "requestId": "01JFXK3Q8V2N7T"
+      }
+    }
+  }
+}
