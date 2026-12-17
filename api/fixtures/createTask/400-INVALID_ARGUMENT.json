@@ -1,0 +1,36 @@
+{
+  "description": "T3 title が空白だけ",
+  "operationId": "createTask",
+  "requestValid": false,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/lists/MTIzNDU2Nzg5/tasks",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "title": "   ",
+      "notes": null,
+      "due": null
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "error": {
+        "code": "INVALID_ARGUMENT",
+        "message": "title must not be blank",
+        "field": "title",
+        "retryable": false,
+        "requestId": "01JFXK3Q8V2N7T"
+      }
+    }
+  }
+}

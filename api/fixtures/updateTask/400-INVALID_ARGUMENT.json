@@ -1,0 +1,32 @@
+{
+  "description": "T4 空のボディ。変える項目がない",
+  "operationId": "updateTask",
+  "requestValid": false,
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/lists/MTIzNDU2Nzg5/tasks/dGFzay0x",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001",
+      "Content-Type": "application/json"
+    },
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "error": {
+        "code": "INVALID_ARGUMENT",
+        "message": "request body must contain at least one field",
+        "field": null,
+        "retryable": false,
+        "requestId": "01JFXK3Q8V2N7T"
+      }
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "description": "T1 どれかのリストが1,000件を超えて打ち切られた（D4）。例では tasks を1件だけ載せている",
+  "operationId": "getSnapshot",
+  "requestValid": true,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/snapshot",
+    "query": {
+      "completedMin": "2026-12-09T15:00:00Z"
+    },
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "lists": [
+        {
+          "id": "MTIzNDU2Nzg5",
+          "title": "畑",
+          "updatedAt": "2026-12-15T03:12:00Z"
+        }
+      ],
+      "tasks": [
+        {
+          "id": "dGFzay0x",
+          "listId": "MTIzNDU2Nzg5",
+          "title": "玉ねぎの苗を植える",
+          "notes": "マルチを先に張る",
+          "status": "needsAction",
+          "due": "2026-12-17",
+          "completedAt": null,
+          "parentId": null,
+          "position": "00000000000000000003",
+          "updatedAt": "2026-12-15T03:12:00Z",
+          "etag": "\"LTE2MjU0\"",
+          "webViewLink": null
+        }
+      ],
+      "completedMin": "2026-12-09T15:00:00Z",
+      "fetchedAt": "2026-12-16T12:00:00Z",
+      "truncated": true
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "description": "A2 更新できた。refreshToken も新しくなり、渡した古いものは使えなくなる",
+  "operationId": "authRefresh",
+  "requestValid": true,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/refresh",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "refreshToken": "rt_example_refresh_0001"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "accessToken": "at_example_access_0002",
+      "accessTokenExpiresAt": "2026-12-16T13:15:00Z",
+      "refreshToken": "rt_example_refresh_0002"
+    }
+  }
+}

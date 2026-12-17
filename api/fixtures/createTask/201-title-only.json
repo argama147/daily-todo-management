@@ -1,0 +1,41 @@
+{
+  "description": "T3 title だけを送った（期限なしの区分から追加）",
+  "operationId": "createTask",
+  "requestValid": true,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/lists/OTg3NjU0MzIx/tasks",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "title": "卵"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "task": {
+        "id": "dGFzay03",
+        "listId": "OTg3NjU0MzIx",
+        "title": "卵",
+        "notes": null,
+        "status": "needsAction",
+        "due": null,
+        "completedAt": null,
+        "parentId": null,
+        "position": "00000000000000000000",
+        "updatedAt": "2026-12-16T12:02:00Z",
+        "etag": "\"LTE2NDEw\"",
+        "webViewLink": null
+      }
+    }
+  }
+}

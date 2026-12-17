@@ -1,0 +1,33 @@
+{
+  "description": "T1 completedMin が RFC 3339 の UTC でない",
+  "operationId": "getSnapshot",
+  "requestValid": false,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/snapshot",
+    "query": {
+      "completedMin": "2026-12-16"
+    },
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "error": {
+        "code": "INVALID_ARGUMENT",
+        "message": "completedMin must be an RFC 3339 UTC timestamp",
+        "field": "completedMin",
+        "retryable": false,
+        "requestId": "01JFXK3Q8V2N7T"
+      }
+    }
+  }
+}

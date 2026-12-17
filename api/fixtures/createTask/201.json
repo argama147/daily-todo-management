@@ -1,0 +1,43 @@
+{
+  "description": "T3 追加できた。作ったタスクを丸ごと返す。期限の初期値（表示中の区分）は端末が決める",
+  "operationId": "createTask",
+  "requestValid": true,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/lists/MTIzNDU2Nzg5/tasks",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "title": "にんにくに追肥する",
+      "notes": null,
+      "due": "2026-12-17"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "task": {
+        "id": "dGFzay02",
+        "listId": "MTIzNDU2Nzg5",
+        "title": "にんにくに追肥する",
+        "notes": null,
+        "status": "needsAction",
+        "due": "2026-12-17",
+        "completedAt": null,
+        "parentId": null,
+        "position": "00000000000000000000",
+        "updatedAt": "2026-12-16T12:01:00Z",
+        "etag": "\"LTE2NDAw\"",
+        "webViewLink": null
+      }
+    }
+  }
+}

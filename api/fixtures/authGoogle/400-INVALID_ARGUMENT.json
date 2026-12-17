@@ -1,0 +1,33 @@
+{
+  "description": "A1 serverAuthCode がない",
+  "operationId": "authGoogle",
+  "requestValid": false,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/google",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "platform": "android"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "error": {
+        "code": "INVALID_ARGUMENT",
+        "message": "serverAuthCode is required",
+        "field": "serverAuthCode",
+        "retryable": false,
+        "requestId": "01JFXK3Q8V2N7T"
+      }
+    }
+  }
+}

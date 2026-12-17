@@ -1,0 +1,33 @@
+{
+  "description": "A2 refreshToken が無効（期限切れ、使用済み、サインアウト済み）。アプリはサインイン画面に戻す",
+  "operationId": "authRefresh",
+  "requestValid": true,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/refresh",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "refreshToken": "rt_example_refresh_0001"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "error": {
+        "code": "SESSION_EXPIRED",
+        "message": "refresh token is invalid",
+        "field": null,
+        "retryable": false,
+        "requestId": "01JFXK3Q8V2N7T"
+      }
+    }
+  }
+}

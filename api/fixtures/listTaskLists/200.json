@@ -1,0 +1,41 @@
+{
+  "description": "T2 リスト一覧だけ。空のリスト名は \"\" のまま返す",
+  "operationId": "listTaskLists",
+  "requestValid": true,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/lists",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "lists": [
+        {
+          "id": "MTIzNDU2Nzg5",
+          "title": "畑",
+          "updatedAt": "2026-12-15T03:12:00Z"
+        },
+        {
+          "id": "OTg3NjU0MzIx",
+          "title": "買い物",
+          "updatedAt": "2026-12-14T22:40:00Z"
+        },
+        {
+          "id": "NDU2Nzg5MTIz",
+          "title": "",
+          "updatedAt": "2026-11-30T09:00:00Z"
+        }
+      ]
+    }
+  }
+}

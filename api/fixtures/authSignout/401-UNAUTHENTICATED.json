@@ -1,0 +1,31 @@
+{
+  "description": "A3 accessToken の期限切れ。アプリは A2 で更新して1回だけやり直す",
+  "operationId": "authSignout",
+  "requestValid": true,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/signout",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Authorization": "Bearer at_example_access_0001"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "error": {
+        "code": "UNAUTHENTICATED",
+        "message": "access token is expired",
+        "field": null,
+        "retryable": false,
+        "requestId": "01JFXK3Q8V2N7T"
+      }
+    }
+  }
+}
