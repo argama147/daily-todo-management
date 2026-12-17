@@ -25,9 +25,35 @@
 
 ## 3. 作業の流れ
 
+```mermaid
+flowchart TD
+    A["作業の種類を決める（3-1）"] --> B{"機能追加・仕様変更？"}
+    B -- はい --> C["仕様Issue を作る（3-2）"]
+    C --> D["オーナーが内容を確定する"]
+    D --> E
+    B -- いいえ --> E["最新の main からブランチを切る（3-3）"]
+    E --> F["Draft PR を作る（3-4）"]
+    F --> G{"CI が成功？（3-5）"}
+    G -- いいえ --> H["Claude が同じ PR で直して push"]
+    H --> G
+    G -- はい --> I{"UI・認証・API を変えた？（3-6）"}
+    I -- はい --> J["プレビューで画面と Google ログインを確かめる"]
+    I -- いいえ --> K
+    J --> K["オーナーがレビュー"]
+    K -- 直してほしい点あり --> H
+    K -- 問題なし --> L["Ready for review にしてマージ（マージコミット）<br>仕様Issue は Closes で自動で閉じる"]
+    L --> M["本番に自動デプロイ"]
+    M --> N["本番で動作を確かめる（3-7）"]
+
+    classDef claude fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef owner fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+    classDef auto fill:#e5e7eb,stroke:#6b7280,color:#111827
+    class A,C,E,F,H claude
+    class D,J,K,L,N owner
+    class G,M auto
 ```
-作業の種類を決める → (仕様Issue) → ブランチ → Draft PR → CI → プレビュー確認 → レビュー → マージ（＝本番デプロイ）→ 本番確認
-```
+
+色の意味: 青は Claude、橙はオーナー、灰は自動で動くもの（CI と Vercel）。
 
 ### 3-1. 作業の種類
 
@@ -91,6 +117,23 @@
 - マージ後のブランチは消してよい（自動削除は今はオフ）。
 
 ## 4. Dependabot の PR
+
+```mermaid
+flowchart TD
+    A["Dependabot が更新 PR を作る<br>毎週月曜 9:00（JST）"] --> B{"どの更新？"}
+    B -- パッチ・マイナー --> C["CI が通ったものを Claude が確かめる"]
+    C --> D["Claude がまとめて報告"]
+    D --> E["オーナーがマージ"]
+    B -- メジャー、または next-auth --> F["Claude が変更点を調べて報告"]
+    F --> G["オーナーが扱いを決める"]
+
+    classDef claude fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef owner fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+    classDef auto fill:#e5e7eb,stroke:#6b7280,color:#111827
+    class C,D,F claude
+    class E,G owner
+    class A auto
+```
 
 - 毎週月曜 9:00（JST）に npm と GitHub Actions の更新 PR が出る（#160 で追加予定）。
 - Next.js と eslint-config-next は1本にまとまる。next-auth はベータなので個別。
