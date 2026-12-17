@@ -1,0 +1,392 @@
+# 今日のタスク モバイル版 全体設計（モジュール構成案）
+
+> Claude Doc「今日のタスク モバイル版 全体設計（モジュール構成案）」から 2026-12-17 に移した版です。これからはこのファイルを正にして、変更は Pull Request で行います。
+
+モバイル版は「KMPの共通ビルド（Model層だけ）」と「Androidネイティブのビルド（ViewModel＋Compose＋Hilt）」の2つのGradleビルドに分け、どちらもCloudflare上のBFFだけを相手にする構成を提案します。Google Tasks APIを直接呼ぶのはBFFだけです。BFFはリストと未整列のタスクを返し、期限別・リスト別の並べ分けと通知の区分決めは共通ビルドで行います。
+
+## 前提と決定事項
+
+これまでに決めた方針を、この設計の前提として置きます。下半分は [仕様差分](spec.md) の質問Q1〜Q23（2026-12-15に決定）のうち、設計に効くものです。
+
+| 項目 | 決定内容 |
+| --- | --- |
+| 対象 | Web版に加えてAndroid版を作る（iOSは当面対象外） |
+| サーバー | VercelからCloudflareへ移行。小規模の商用スタートを無料枠で始めるため |
+| トークン | GoogleのトークンはBFFがサーバー側で保管する（BFF方式） |
+| Web | Next.jsの静的出力（SSRなし）。APIはBFFへ寄せる |
+| KMPの範囲 | 共通ロジックとしてModel層のみ。Compose Multiplatformは使わない |
+| Android UI | Androidネイティブのプロジェクトで ViewModel＋Jetpack Compose＋Hilt |
+| プロジェクト分割 | KMPに依存するプロジェクトと依存しないプロジェクトを分ける |
+| 収益 | 当面は無料のみ |
+| 進め方 | 計画が固まるまで実装は始めない（この文書は計画段階のもの） |
+| 対象端末 | Android 9（API 28）以上。最初の版はスマホ縦の画面だけで、画面の作りは WindowSizeClass で切り替えられる形にする（Q3・Q10・Q20） |
+| 並べ分けの場所 | BFFはリストと未整列のタスクを返し、期限別・リスト別の並べ分けは共有モデル（KMP）で行う（Q11） |
+| 期限とタイムゾーン | 期限は日付だけ。区分は端末のタイムゾーンで決める（Q1・Q2） |
+| 表示方式 | 期限別とリスト別を切り替える。前回の表示とタブを覚え、リスト別の既定は手動順。切り替えはまずモバイル版だけ（Q12〜Q14） |
+| 通知 | 区分ごとに1件、全区分で1つの時刻に毎日1回。チャンネルは期限切れ・本日・明日・明後日・一週間・一週間より先の6つ。対象は選択中のフィルターセットのリストで、期限切れはすべて（Q15〜Q18） |
+| カードの操作 | タップで詳細ダイアログ（スマホは全画面）、項目ごとに確定したらすぐ保存。長押しはリスト別の手動順のときだけ並べ替え（Q19〜Q21） |
+| 削除とリスト移動 | 削除の直後に数秒だけ Snackbar で取り消せ、その間は API を呼ばない。操作履歴は今まで通り端末に残す。リスト移動は tasks.move（Q8・Q9） |
+| タブの件数 | ドット＋数値、最大は99+。0件は何も出さず、期限切れだけ赤（Q22・Q23） |
+| 最初の版の追加機能 | キャッシュ表示、共有から追加、ダークテーマ（Q7） |
+| 設定 | 最初は端末ごとに保存し、BFFのデータ保存先が決まったらBFFで同期する（Q5） |
+
+## 現状のWeb版
+
+今のWeb版は、Next.js 16（App Router）のRoute Handlerがすでに「Googleを隠すBFF」の役割を果たしています。モバイル版は、このAPIの形をほぼそのまま引き継げます。読んだのは main ブランチの最新コミット（PR #158 のマージ、2026-07-22）です。
+
+### 構成
+
+| 部分 | 中身 |
+| --- | --- |
+| 認証 | NextAuth v5 beta＋Google OAuth。スコープは openid / email / profile / tasks。access\_type=offline と prompt=consent でrefresh\_tokenを取得 |
+| セッション | DBなしのJWT。Googleのaccess\_token・refresh\_tokenを暗号化Cookieに入れ、jwtコールバックで期限60秒前に更新 |
+| API | src/app/api/tasks/route.ts（GET・POST・PATCH・DELETE）と src/app/api/tasks/lists/route.ts（GET） |
+| Google呼び出し | googleapis SDK。tasklists.list のあと、リストごとに tasks.list を「未完了」と「完了込み」の2セット並列で呼ぶ（1＋2N回） |
+| Chrome拡張対応 | src/proxy.ts で許可した拡張IDのオリジンにCORSを返し、本番Cookieを SameSite=None にしている |
+| UI | TaskList.tsx（約2,200行）にタブ・楽観的更新・各操作が集約。モーダル類は components/ 配下 |
+| 端末内保存 | 表示設定とフィルターセットは localStorage（src/lib/settings.ts）。操作履歴は最新20件を localStorage（src/lib/taskHistory.ts） |
+
+### 機能
+
+- 9つのタブ: 期限切れ・今日・今日完了・明日・明後日・1週間以内・1か月以内・長期・期限なし
+- タスクの追加・編集（タイトル・メモ・期限）・完了／完了取消・削除・リスト移動
+- 楽観的更新と、失敗時のロールバック、成功後の再取得による同期
+- 表示するタブとリストの設定、名前付きフィルターセット（ALLが既定）
+- 設定のQRコード共有（Base64エンコードしたURL）
+- 操作履歴20件とUndo（作成と削除はUndo不可）
+- 日付が変わったら再取得（1分ごとと、タブが前面に戻ったとき）
+
+### Google Tasks APIの使い方
+
+- due は「UTC午前0時固定の日付」なので、dueMin・dueMax は使わず、全件取得してからJSTの YYYY-MM-DD 文字列で比較している
+- 今日完了の判定は completed（実際の完了時刻）をJSTに変換して比較。完了タスクを取るには showCompleted と showHidden の両方が必要
+- リスト移動は新しいリストへ insert してから元を delete している（タスクIDが変わる）。tasks.move の destinationTasklist に変え、Web版も合わせる（Q9）
+- 繰り返し情報はAPIから取れない
+- 1回の取得は最大100件（maxResults=100）で、ページングはしていない
+
+### データモデル
+
+GET /api/tasks はサーバー側で分類済みのJSONを返します。
+
+```
+Task = { id, title, due, status, listId, listTitle, notes? }
+CategorizedTasks = {
+  todayTasks, expiredTasks, completedTasks,
+  tomorrowTasks, dayAfterTomorrowTasks,
+  futureTasks: { withinWeek, withinMonth, longTerm, noDeadline }
+}
+PATCH body = { taskId, listId, status?, due?, title?, notes?, newListId? }
+```
+
+### 読めなかった部分と注意点
+
+- CLAUDE.md が参照する ../common/.claude/rules/（tech-react・tech-nextauth・tech-datetime など）はリポジトリの外にあり、読めていません
+- 各UIコンポーネントの細部（TaskList.tsx の全分岐、SettingsModal.tsx）は流し読みで、機能一覧はREADME・SPEC・lib層・APIから組み立てています
+- SPEC.md と README の機能一覧は初期版のままで、実装（9タブ・編集・履歴など）より古い内容です
+- 本番のCloudflare移行先（Workersのコードなど）はまだリポジトリにありません
+
+## 全体アーキテクチャ
+
+Android アプリは Web や Chrome 拡張と同じ BFF を使い、Google には直接つながりません。
+
+```mermaid
+flowchart LR
+  subgraph clients["クライアント"]
+    web["Web版<br/>Next.js 静的出力"]
+    ext["Chrome拡張"]
+    app["Androidアプリ<br/>android ビルド ＋ shared ビルド（KMP）"]
+  end
+  bff["BFF<br/>Cloudflare Workers"]
+  store[("Google の refresh_token<br/>セッション")]
+  google["Google Tasks API"]
+  web -- "/api/tasks（Cookie、当面）" --> bff
+  ext -- "/api/tasks" --> bff
+  app -- "/api/v1（Bearer）" --> bff
+  bff --- store
+  bff --> google
+```
+
+どのクライアントも BFF だけを通して Google Tasks に触れます。
+
+Android アプリの中では、画面側の android ビルドが KMP の shared ビルドを呼び、BFF と通信するのは shared ビルドだけです。BFF がモバイルに返すのはリストと未整列のタスクで、期限別・リスト別の並べ分けと通知の区分決めは shared ビルドが行います。Web 版は当面、BFF が分類した JSON を使い続けます。Google の認可だけは Play services の SDK が必要なので android ビルド（core/auth）が行い、受け取った認可コードを BFF に渡します。
+
+## KMP共通ビルドの責務
+
+KMP側には「画面を知らないもの」だけを置きます。ドメインモデル、BFFとの通信、Repository、端末内の設定と履歴の保存までが共通で、ViewModelより上とプラットフォームSDKに触る部分はAndroid側です。
+
+### ターゲット
+
+- androidTarget と jvm の2つ。jvm はユニットテストを速く回すためのもので、アプリには使いません
+- iOS は有効にしませんが、commonMain に expect/actual を作らない書き方にして、後から iosArm64 などを足すだけで済む形にします
+- Android ターゲットは AGP の KMP 向けプラグイン（com.android.kotlin.multiplatform.library）で構成します
+
+### モジュールごとの中身
+
+| モジュール | 置くもの | 主な依存 |
+| --- | --- | --- |
+| :shared:model | Task、TaskList、TaskId などの値クラス、TaskStatus、DueCategory（期限切れ・本日・明日・明後日・一週間・一週間より先などの期限別の区分）、ViewMode（期限別・リスト別）、AppSettings、TaskFilterSet、NotificationSettings、TaskHistoryItem と TaskOperation（sealed）、AppError（sealed）。純粋関数として、期限別の並べ分け（TaskCategorizer、今日の日付と端末のタイムゾーンを引数で受ける）、リスト別の並べ（手動順）、フィルターセットの適用、区分ごとの件数、通知の対象と内容の計算、Undo可否と逆操作の計算 | kotlinx-datetime、kotlinx-serialization（設定のJSON化だけ） |
+| :shared:network | BFF契約のDTO（@Serializable）、BffApi インタフェースと Ktor 実装（リストと未整列タスクの取得、追加・更新・削除・tasks.move による移動・並べ替え）、AuthTokenProvider インタフェース、HTTPエラーから AppError への変換 | Ktor client core（エンジンは呼び出し側から渡す）、ContentNegotiation、Auth（Bearer） |
+| :shared:data | TaskRepository、TaskListRepository、SettingsRepository、HistoryRepository のインタフェースと実装、DTOからモデルへの変換、楽観的更新とロールバック、削除の保留と取り消し、前回取得した一覧のキャッシュ | :shared:model、:shared:network、Coroutines、DataStore（KMP版、Preferences） |
+
+### 決めたこと
+
+- **並べ分けは共通側が正**: BFF はリストと未整列のタスクを返し、期限別・リスト別の並べ分け、タブの件数、通知の区分決めはすべて :shared:model の同じ関数で行います。Web 版は当面 BFF が分類した JSON を使い続けるので、BFF にはモバイル用の未整列の取得を足します
+- **区分は端末のタイムゾーンで決める**: TaskCategorizer は今日の日付とタイムゾーンを引数で受け、Android 側が端末の値を渡します。期限は日付だけなので、Google の due（UTC 午前0時）は日付として読みます
+- **楽観的更新はRepositoryに置く**: TaskRepository が StateFlow\<TaskSnapshot>（リストと未整列のタスク）を唯一の状態として持ち、操作時に先に書き換え、BFFが失敗したら戻し、成功したら再取得します。ViewModel は購読して、表示方式に合わせて並べ分けた結果を受け取るだけになり、jvm のテストで挙動を確かめられます
+- **削除は数秒保留してから呼ぶ**: 削除すると Repository が一覧からすぐ外し、取り消しの猶予（数秒）が過ぎてから BFF を呼びます。猶予中に取り消せば何も送りません。操作履歴には今まで通り残します
+- **起動時はキャッシュを先に出す**: 前回取得した一覧を保存しておき、起動直後はそれを表示してから取得し直して上書きします
+- **Repositoryは中断関数とFlowで公開**: 一回きりの操作は suspend fun が Result\<T> を返し、一覧は Flow で流します。AppError を sealed にしておき、ViewModel は when で網羅的に扱えます
+- **トークンは共通側で持たない**: 共通側は AuthTokenProvider（トークンを返す・401時に更新を頼む）だけを知り、実体の保管はAndroid側が実装します
+- **HTTPエンジンは注入**: commonMain は ktor-client-core だけに依存し、OkHttp エンジンは Android 側で渡します。iOS を足すときは Darwin エンジンを渡すだけです
+- **設定と履歴はDataStoreに保存**: 表示設定、フィルターセット、前回の表示方式とタブ、通知の時刻、操作履歴を、Web の localStorage と近い JSON 形式で保存します。最初は端末ごとの保存で、BFF の保存先が決まったら同期に切り替えます。DataStore のファイルパスは生成関数の引数で受け取ります
+
+### 置かないもの
+
+- ViewModel、Hilt のモジュール、Compose の型
+- Google のサインインと認可（Play services の SDK）
+- トークンの暗号化保存（Android Keystore）
+- 日付の表示用フォーマット、文字列リソース、通知の表示と予約（NotificationChannel、WorkManager）。何を通知するかの計算は共通側に置きます
+
+## Androidアプリ側の責務
+
+Android側は、画面の状態（ViewModel）、Compose の UI、Hilt での組み立て、Google の認可とトークンの保管を受け持ちます。共通側のクラスには Hilt の注釈を付けず、Android側の Hilt モジュールでコンストラクタを呼んで提供します。
+
+### 認証とトークン
+
+1. Play services の AuthorizationClient で、tasks を含むスコープと requestOfflineAccess（BFFのWebクライアントID）を指定して認可し、serverAuthCode を受け取る
+2. serverAuthCode を BFF の POST /api/v1/auth/google に送る。BFF が Google と交換して refresh\_token を保管し、アプリ用の accessToken と refreshToken を返す（D2）
+3. アプリは accessToken と refreshToken を DataStore に、Tink の AEAD（鍵は Android Keystore）で暗号化して保存する。EncryptedSharedPreferences は非推奨のため使わない
+4. 共通側の AuthTokenProvider をこの保存先で実装し、401 を受けたらセッションを更新、更新できなければサインイン画面へ戻す
+
+Google の access\_token と refresh\_token は端末に置きません。Web のログインはこれまで通り BFF の OAuth リダイレクトで行い、セッションは Cookie です。
+
+### ViewModel と UiState
+
+- 画面ごとに ViewModel を置き、StateFlow\<UiState> を公開する。UiState は sealed interface（Loading、SignedOut、Content、Error）
+- Content には表示方式（期限別・リスト別）、選択中のタブ、区分ごとのタスクと件数、フィルターセット、処理中のタスクIDを持たせる。キャッシュを表示している間は「更新中」の印も持つ
+- スナックバーなど一度きりの通知は UiState のメッセージ項目として持ち、表示後に消す（Channel は使わない）。削除の取り消しもこのメッセージに「取り消す」操作を付けて出す
+- 画面側は collectAsStateWithLifecycle で購読する
+
+### Compose UI
+
+- Material 3 でライトとダークの両テーマを用意する。区分やリストのタブは PrimaryScrollableTabRow と HorizontalPager で切り替え、上部で期限別とリスト別を切り替える
+- タブの件数は BadgedBox でドットと数字を出す。100件以上は「99+」、0件は何も出さず、期限切れだけ error の色にする
+- カードをタップすると詳細ダイアログを開く。スマホでは全画面、広い画面では中央の小さいダイアログにし、WindowSizeClass で切り替える。各項目は確定したらすぐ保存する
+- 追加は ModalBottomSheet、期限は DatePicker（日付だけ）。追加時の期限の初期値は表示中の区分に合わせる
+- リスト別の手動順のときだけ、長押しでカードをドラッグして並べ替える
+- 日付が変わったときは、前面に戻った時（ON\_RESUME）と、前面にいる間の日付・タイムゾーン変更の通知で再取得する。Web の1分ごとの確認に当たる部分です
+- 最初の版はスマホ縦の画面だけを作るが、レイアウトは WindowSizeClass を受け取る形にしておく
+
+### 通知
+
+- 期限切れ・本日・明日・明後日・一週間・一週間より先の6つの NotificationChannel を作り、ON/OFF は端末の通知設定で切り替える
+- 毎日1つの時刻に WorkManager で一覧を取得し、共通側の関数で区分ごとの件数と先頭数件のタイトルを出して、区分ごとに1件ずつ通知する
+- 対象は選択中のフィルターセットのリストで、期限切れだけは古いものもすべて含める
+- Android 13 以上では POST\_NOTIFICATIONS の実行時許可を求める。WorkManager は時刻ちょうどには動かないので、ずれが気になる場合は AlarmManager を検討する
+
+### 共有から追加
+
+- 他のアプリの共有メニューから文字列を受け取り（ACTION\_SEND、text/plain）、タイトルに入れた状態で追加画面を開く
+
+### Hilt
+
+- SingletonComponent に HttpClient（OkHttp エンジン）、BffApi、各 Repository、DataStore、AuthTokenProvider を提供する
+- ViewModel は @HiltViewModel と hiltViewModel() で受け取る
+- テストでは @TestInstallIn で BffApi を Ktor の MockEngine 版に差し替える
+
+### テスト
+
+- 共通側: commonTest で kotlin-test、Turbine、Ktor MockEngine を使い、jvm で実行する（Repository の楽観的更新とロールバック、削除の保留と取り消し、期限別とリスト別の並べ分け、タイムゾーンをまたぐ日付、通知の対象と区分、DTO の変換）
+- Android側: ViewModel を JUnit 5（android-junit5 プラグイン）と Turbine で、Repository をフェイクに差し替えて検証する
+- UI: Compose のスクリーンショットテストは後で検討する
+
+## Gradleのモジュール構成
+
+mobile/ の下に KMP 依存の shared ビルドと KMP 非依存の android ビルドを並べ、version catalog と convention plugin は2つのビルドで共有します。android ビルドは shared を includeBuild で取り込み、依存は常に android → shared の一方向です。
+
+### ディレクトリ案
+
+```
+daily-todo-management/
+├── web/                         # Next.js 静的出力（今のルートから移す案）
+├── bff/                         # Cloudflare Workers（TypeScript）
+├── api/openapi.yaml             # BFF の契約（OpenAPI 3.1 が正、D13）
+└── mobile/
+    ├── gradle/libs.versions.toml    # 2ビルド共通の version catalog
+    ├── build-logic/                 # convention plugin（2ビルド共通）
+    ├── shared/                      # KMP 依存のビルド
+    │   ├── settings.gradle.kts
+    │   ├── model/                   # モデル、並べ分け、通知の計算
+    │   ├── network/
+    │   └── data/                    # Repository、キャッシュ、削除の保留
+    └── android/                     # KMP 非依存のビルド
+        ├── settings.gradle.kts      # includeBuild("../shared")
+        ├── app/                     # Application、MainActivity、画面遷移、共有の受け口
+        ├── core/designsystem/       # Material 3 のテーマ（ライト・ダーク）と部品、タブの件数バッジ
+        ├── core/auth/               # Google 認可、セッション保管、AuthTokenProvider 実装
+        ├── core/di/                 # 共通側のクラスを提供する Hilt モジュール
+        ├── core/notification/       # 6つの通知チャンネル、毎日の通知の Worker
+        ├── core/testing/            # フェイク Repository、テスト用 Dispatcher
+        ├── feature/signin/
+        ├── feature/tasks/           # 期限別・リスト別の一覧、完了操作、手動順の並べ替え
+        ├── feature/taskdetail/      # 詳細ダイアログと追加の BottomSheet
+        ├── feature/settings/        # 表示設定、フィルターセット、通知の時刻
+        └── feature/history/         # 操作履歴と Undo
+```
+
+feature 同士は依存しません。画面遷移は app がまとめ、各 feature は自分の画面と遷移先の入口だけを公開します。
+
+### android 側の settings.gradle.kts
+
+```kotlin
+pluginManagement {
+    includeBuild("../build-logic")
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { google(); mavenCentral() }
+    versionCatalogs {
+        create("libs") { from(files("../gradle/libs.versions.toml")) }
+    }
+}
+rootProject.name = "todo-android"
+includeBuild("../shared")
+include(
+    ":app",
+    ":core:designsystem", ":core:auth", ":core:di",
+    ":core:notification", ":core:testing",
+    ":feature:signin", ":feature:tasks", ":feature:taskdetail",
+    ":feature:settings", ":feature:history",
+)
+```
+
+shared 側の各モジュールに共通の group（例: io.github.argama147.todo.shared）を付けると、android 側は implementation("io.github.argama147.todo.shared:data") と書くだけで Gradle が included build のプロジェクトに置き換えます。カタログは各ビルドの gradle/ 直下に置かないので、既定の libs との衝突は起きません。
+
+### convention plugin
+
+| plugin | 使う場所 | 中身 |
+| --- | --- | --- |
+| todo.kmp.library | shared の3モジュール | KMP プラグイン、com.android.kotlin.multiplatform.library、jvm ターゲット、commonTest の依存 |
+| todo.android.application | app | Android アプリ、Compose、Hilt、KSP、minSdk 28 |
+| todo.android.feature | feature 配下 | Android ライブラリ、Compose、Hilt、lifecycle、designsystem と shared:data への依存 |
+| todo.android.library | core 配下 | Android ライブラリの共通設定 |
+| todo.android.junit5 | Android のユニットテスト | android-junit5 プラグイン、JUnit 5、Turbine |
+
+### version catalog（抽粋）
+
+2026-12-11 に Maven Central で確認した最新の安定版です。Google Maven のライブラリ（AGP、Compose BOM、DataStore、lifecycle、Navigation、Play services auth）はこの環境から確認できなかったので、空のプロジェクトを作るときに確定します。
+
+```toml
+[versions]
+kotlin = "2.4.21"              # 2.5.0 も出ているが、Hilt・KSP の対応を確かめてから上げる
+ksp = "2.3.15"
+coroutines = "1.11.0"
+serialization = "1.13.0"
+datetime = "0.8.0"            # Instant は kotlin.time.Instant を使う
+ktor = "3.6.2"
+hilt = "2.61"
+turbine = "1.2.1"
+android-minSdk = "28"          # Android 9（Q10）
+
+[libraries]
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-client-auth = { module = "io.ktor:ktor-client-auth", version.ref = "ktor" }
+ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
+hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
+hilt-compiler = { module = "com.google.dagger:hilt-compiler", version.ref = "hilt" }
+turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
+
+[plugins]
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
+```
+
+### 依存方向
+
+```mermaid
+flowchart TD
+  subgraph android["android ビルド（11モジュール）"]
+    appm[":app"]
+    subgraph features["feature"]
+      fsign[":feature:signin"]
+      ftasks[":feature:tasks"]
+      fdetail[":feature:taskdetail"]
+      fset[":feature:settings"]
+      fhist[":feature:history"]
+    end
+    cdi[":core:di"]
+    cnotif[":core:notification"]
+    cauth[":core:auth"]
+    cds[":core:designsystem"]
+    ctest[":core:testing"]
+  end
+  subgraph shared["shared ビルド（KMP、3モジュール）"]
+    sdata[":shared:data"]
+    snet[":shared:network"]
+    smodel[":shared:model"]
+  end
+  appm --> features
+  appm --> cdi
+  appm --> cnotif
+  features --> cds
+  features --> sdata
+  cdi --> cauth
+  cdi --> sdata
+  cnotif --> sdata
+  cauth --> snet
+  sdata --> snet
+  sdata --> smodel
+  snet --> smodel
+  ctest -. "テストだけ" .-> features
+```
+
+依存は android ビルドから shared ビルドへの一方向だけです。
+
+矢印は「上の段が下の段に依存する」を表します。具体的には、app は feature と core:di と core:notification、feature は core:designsystem と shared:data、core:di は core:auth と shared:data、core:notification は shared:data（毎日の取得と通知の計算）、core:auth は shared:network（AuthTokenProvider を実装するため）に依存します。shared 側から android 側を参照することはありません。
+
+## 設計判断とトレードオフ
+
+どの判断も「今はAndroidだけ、後でiOSを足せる」ことを優先し、モジュールを増やしすぎないようにしています。
+
+| 判断 | 採用 | 得るもの | 引き受けるもの |
+| --- | --- | --- | --- |
+| KMPとAndroidのつなぎ方 | Gradle の composite build（includeBuild） | 共通側の変更がすぐAndroidに反映される | バージョン管理された配布物にはならない。iOS を足すときに公開方式を見直す |
+| 共通側のモジュール数 | model・network・data の3つ | 依存方向がはっきりし、model は Ktor なしでテストできる | 小さいアプリにしては分割が多めで、Gradle の設定がやや増える |
+| 並べ分けの場所 | 共通側（KMP）が正。BFF はリストと未整列のタスクを返す（Q11） | 期限別・リスト別・タブの件数・通知が同じ関数で決まり、jvm のテストで確かめられる。表示方式を足しても BFF は変わらない | Web 版は当面 BFF の分類を使うので、TypeScript と Kotlin に期限別の分類が2つある。区分の定義を変えるときは両方のテストを直す |
+| 区分を決めるタイムゾーン | 端末のタイムゾーン（Q2） | 旅行先でも端末の今日で並ぶ | BFF の分類（Web 用）とずれないよう、Web 側もタイムゾーンを渡せるようにする |
+| 楽観的更新の場所 | 共通側の Repository | ViewModel が薄くなり、ロジックを jvm で速くテストできる | Repository が状態を持つので、シングルトンとしての寿命管理に注意がいる |
+| 削除の取り消し | 数秒保留してから BFF を呼ぶ（Q8） | 取り消しで Google 側に何も起きず、ID も変わらない | 保留中にアプリが終了すると削除されないことがある。終了時に送るか、次回起動時に送るかを実装で決める |
+| リスト移動 | tasks.move の destinationTasklist（Q9） | タスク ID が変わらず、履歴と Undo が素直になる | Web 版の移動も合わせて直す |
+| UiState の形 | sealed interface | when で漏れなく分岐できる、いつものMVVMの書き方 | 画面が複雑になると Content が大きくなる。必要ならタブ単位で分ける |
+| 端末内の保存 | DataStore（KMP版）に JSON | 設定・履歴・前回の一覧を同じ仕組みで保存できる | 項目単位の更新や検索はできない。キャッシュが大きくなったら Room（KMP版）を別に検討 |
+| トークンの扱い | Google トークンは BFF のみ、端末はアプリ用セッション | 端末から Google の refresh\_token が漏れない。Web と同じ方針 | BFF にトークン保管と暗号化が必要（Cloudflare 側の D1 か KV） |
+| HTTP クライアント | Ktor（エンジンは注入） | KMP 標準で、iOS では Darwin に差し替えるだけ | Retrofit ほど Android の資料は多くない |
+| DI | 共通側は素のコンストラクタ、Hilt は Android 側だけ | 共通側が DI に縛られず、iOS でもそのまま使える | Hilt の @Provides を手で書く量が増える |
+| UI | Compose Multiplatform を使わない | Android の Material 3 と最新 API をそのまま使える | iOS を足すときは SwiftUI で画面を別に作る |
+
+## 未決事項と次のステップ
+
+6つのうち、リポジトリの置き場所、API 契約の定義方法、100件を超えるタスクの3つは2026-12-17に本人が決めました（P1、D13、D4）。残りは3つで、いちばん影響が大きいのは BFF の実装です。タイムゾーンは端末のタイムゾーンで並べ分けることに決まりました（Q2・Q11）。
+
+- [ ] **リポジトリの置き場所**: 決定。同じリポジトリに mobile/ を足す（P1）。Web を web/ に移すのは Cloudflare 移行と同時にする
+- [ ] **API 契約の定義方法**: 決定。api/openapi.yaml（OpenAPI 3.1）を正とし、BFF と Web の TypeScript 型は生成、Kotlin の DTO は手書きして共通の JSON 例（api/fixtures/）で照合する（D13）。契約には、モバイル用のリストと未整列タスクの取得、tasks.move による移動、手動順の並べ替えを含める
+- [ ] **BFF の実装**: Cloudflare Workers 上のフレームワーク（Hono など）、Google トークンの保管先（D1 か KV）、アプリ用セッションは不透明な accessToken（15分）と使うたびに替わる refreshToken（90日）に決定（D2）、置き場所は Cloudflare（P11）。設定の同期（Q5）も同じ保存先に置くかを合わせて決める
+- [ ] **100件を超えるタスク**: 決定。BFF が nextPageToken を追って全ページをまとめて返す。1リスト1,000件で打ち切り、打ち切ったら truncated の印を付ける（D4）
+- [ ] **Google の審査**: tasks は機密スコープなので、テストユーザー100人を超えて公開するには OAuth 同意画面の審査が要る。商用スタートの時期と合わせて確認する
+- [ ] **オフライン対応**: 最初の版は前回の一覧を表示するキャッシュを持つ（Q7）。キャッシュの保存方式（DataStore の JSON か Room の KMP 版か）と、通信できない間の操作を受け付けて後で送るかは未決
+
+### 次のステップ
+
+1. この構成案で進めてよいかを決める
+2. BFF の API 契約（エンドポイントとJSON）を先に文書化する（済み、D1〜D13 決定）。リストと未整列タスクの取得、tasks.move、並べ替え、セッションの発行を含める
+3. 空のプロジェクト（2つの Gradle ビルド、version catalog、convention plugin）を作り、ビルドが通るところまで確認する。ここで Google Maven 上のライブラリ版を確定する
