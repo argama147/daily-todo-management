@@ -1,0 +1,53 @@
+# モバイル版（mobile/）の作業ルール
+
+`mobile/` の下で作業するときは、このファイルに従う。リポジトリ直下の CLAUDE.md と AGENTS.md にある Next.js・React・Tailwind の注意は Web版向けで、モバイル版には当てはめない。共有のルール（`.claude/rules/git.md`、`.claude/rules/pr-templates.md`）はモバイル版でも守る。
+
+## まず読む文書
+
+決まった内容は `mobile/docs/` が正。Claude Doc は経緯の記録で、もう更新しない。
+
+| 文書 | 中身 |
+| --- | --- |
+| [docs/spec.md](docs/spec.md) | Web版との仕様差分。Q1〜Q23 の決定 |
+| [docs/design.md](docs/design.md) | 全体設計。KMP の shared ビルドと Android の android ビルド、モジュール構成 |
+| [docs/api-contract.md](docs/api-contract.md) | BFF の API 契約（/api/v1）。D1〜D13 の決定 |
+| [docs/process.md](docs/process.md) | 作業工程（7フェーズ、Issue・ブランチ・PR の運用、CI、テスト方針）。P1〜P13 の決定 |
+
+文書と食い違う実装をしない。仕様や契約を変える必要が出たら、PR の中で決めずに作業を止め、仕様Issueと文書に戻して本人に聞く。
+
+## 決まっていること（要点）
+
+| 分野 | 決定 |
+| --- | --- |
+| 置き場所 | 同じリポジトリの `mobile/`。BFF は `bff/`、契約は `api/`（P1） |
+| 構成 | `mobile/shared`（KMP: model・network・data）と `mobile/android`（11モジュール）の2つの Gradle ビルド。依存は android → shared の一方向だけ |
+| 技術 | Kotlin、Compose（Material 3）、Hilt は Android 側だけ、Ktor、kotlinx-datetime、DataStore ＋ Tink、WorkManager。minSdk 28、スマホ縦のみ |
+| BFF | 最初から Cloudflare に作り、モバイルが先に使う（P11）。モバイルは `/api/v1` だけを使う。Web版の `/api/tasks` は変えない（D1） |
+| API 契約 | `api/openapi.yaml`（OpenAPI 3.1）が正。TypeScript の型は生成、Kotlin の DTO は手書きして `api/fixtures/` の共通 JSON 例で照合する（D13） |
+| 認証 | 不透明な accessToken（15分）と、使うたびに替わる refreshToken（90日）。Google のトークンは端末に置かない（D2） |
+| 日付とタイムゾーン | 期限は日付だけ。区分は端末のタイムゾーンで並べ分け、BFF にタイムゾーンは送らない（Q1、Q2、D9） |
+| 書式と静的解析 | ktlint と detekt（P8） |
+| テスト | shared は kotlin.test、Repository は Turbine と Ktor の MockEngine、画面は Roborazzi（実装準備で枠、主要画面は実装で足す、P9） |
+
+## Issue・ブランチ・PR
+
+- 作業は「仕様Issue → 実装PR」の順。仕様Issueは本人がよいと言ってから作る。ラベルは spec と mobile、BFF の作業なら bff（P5）。
+- ブランチ名は `feature/mobile-<内容>`、`fix/mobile-<内容>`、`docs/mobile-<内容>`。@claude から動いた場合は `claude/issue-<番号>-…` のまま。
+- main に直接 push しない。
+- Claude が作る PR はすべて Draft。テンプレートは `.github/PULL_REQUEST_TEMPLATE/impl.md`、本文に `Closes #<仕様Issue>`（仕様Issueは実装PRのマージで閉じる、P3）、Assignees に argama147。
+- 画面が変わる PR にはスクリーンショットを付ける。
+- PR 本文に対象が「モバイル版のみ」か、Web版にも影響するかを書く。共有のファイル（リポジトリ直下の CLAUDE.md、`.claude/rules/`、`.github/`）を変えるときは「Web版にも影響」と書く。
+- Ready for review への切り替えとマージは本人がする。Claude は CI が通ったらレビュー待ちと知らせるだけ（P6）。マージの形はマージコミット。
+
+## CI とテスト
+
+- CI は `mobile/**` が変わる PR と main への push で動く。Web版の CI はこのルールの対象外（P7）。
+- CI が落ちたら直す。テストを飛ばす、無効にする、閾値を下げるといった方法で通さない。
+- 並べ分けと Repository に新しい分岐を足したら、テストも足す。カバレッジの数値目標は置かない。
+- 署名鍵とストアへのアップロードは扱わない。リリースは Google Play の内部テストから（P10）で、本人が行う。
+
+## 書き方
+
+- 文書、Issue、PR 本文、コミットメッセージは日本語。コミットは `feat:`、`fix:`、`chore:`、`docs:` で始める。
+- 文書は表と Mermaid の図を使って、見て分かる形にする。
+- 秘密の値（トークン、鍵、クライアントシークレット）をコードや文書に書かない。
