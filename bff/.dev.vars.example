@@ -1,0 +1,8 @@
+# 手元の `wrangler dev` で使う秘密の値の名前です。値はここに書きません。
+# 使うときはこのファイルを .dev.vars にコピーして値を入れます（.dev.vars は Git に入りません）。
+# 本番の値は `wrangler secret put <名前>` で入れます。どれも実装フェーズの A1 で使い始めます。
+
+# Google Cloud の BFF 用 Web クライアント（H1、R6）のクライアントID
+GOOGLE_OAUTH_CLIENT_ID=
+# 同じクライアントのクライアントシークレット
+GOOGLE_OAUTH_CLIENT_SECRET=

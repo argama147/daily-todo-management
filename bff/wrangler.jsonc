@@ -1,0 +1,25 @@
+// BFF（/api/v1）の Worker の設定。デプロイはまだしない（R5）。
+// 秘密の値はこのファイルに書かず、`wrangler secret put <名前>` で入れる（名前は .dev.vars.example）。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "daily-todo-bff",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-16",
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    // これより古い X-App-Version の versionName には 426 UPGRADE_REQUIRED を返す（D11）
+    "MIN_APP_VERSION": "1.0.0"
+  },
+  "d1_databases": [
+    {
+      // refresh_token とアプリ用セッションの保管先（R4）。表は実装フェーズで作る。
+      // database_id は H2 で本人が `wrangler d1 create daily-todo-bff` を実行してから書き換える。
+      // 手元の `wrangler dev` とテストはこの仮の ID のまま、ローカルの D1 で動く。
+      "binding": "DB",
+      "database_name": "daily-todo-bff",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}

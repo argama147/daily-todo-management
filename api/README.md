@@ -24,12 +24,14 @@ flowchart LR
   cat --> catk
   cat --> catw
   classDef src fill:#dbe8fb,stroke:#3b6db3,color:#1b1b1b
+  classDef bff fill:#d8f0dc,stroke:#3a8a4a,color:#1b1b1b
   classDef later fill:#e6e6e6,stroke:#888888,color:#1b1b1b
   class oas,fx,cat src
-  class ts,bfft,kt,ktt,catk,catw later
+  class ts,bfft bff
+  class kt,ktt,catk,catw later
 ```
 
-青はこのフォルダにあるもの、灰色はこれから作るもの（BFF の骨組みは I6、shared のテストの枠は I4）です。
+青はこのフォルダにあるもの、緑は [bff/](../bff/README.md) にあるもの（I6 の骨組み）、灰色はこれから作るもの（shared のテストの枠は I4）です。
 
 ## ファイル
 

@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // モバイル版の BFF（Cloudflare Workers）。bff/ の中で型チェックとテストをする
+    "bff/**",
   ]),
 ]);
 
