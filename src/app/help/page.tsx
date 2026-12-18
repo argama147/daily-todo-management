@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export const metadata = {
   title: "ヘルプ | 今日のタスク",
 };
@@ -208,9 +210,9 @@ export default function HelpPage() {
 
         {/* ナビゲーション */}
         <div className="mt-12 pt-6 border-t border-gray-200 flex justify-between items-center">
-          <a href="/" className="text-sm text-blue-600 hover:text-blue-800 hover:underline">
+          <Link href="/" className="text-sm text-blue-600 hover:text-blue-800 hover:underline">
             ← トップページに戻る
-          </a>
+          </Link>
           <p className="text-xs text-gray-400">
             最終更新日：{new Date().getFullYear()}年{new Date().getMonth() + 1}月{new Date().getDate()}日
           </p>
