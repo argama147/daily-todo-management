@@ -1,0 +1,28 @@
+{
+  "name": "daily-todo-bff",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "gen:types": "openapi-typescript ../api/openapi.yaml -o src/generated/openapi.d.ts",
+    "cf-typegen": "wrangler types --strict-vars=false",
+    "typecheck": "npm run cf-typegen && tsc --noEmit",
+    "test": "npm run cf-typegen && vitest run"
+  },
+  "dependencies": {
+    "hono": "^5.0.3"
+  },
+  "devDependencies": {
+    "@cfworker/json-schema": "^4.1.9",
+    "@cloudflare/vitest-plugin": "^1.13.0",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.0",
+    "yaml": "^2.9.1"
+  }
+}

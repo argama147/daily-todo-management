@@ -1,0 +1,7 @@
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+# `npm run cf-typegen`（wrangler types）で作る。typecheck と test の前に毎回作り直す
+worker-configuration.d.ts
