@@ -44,12 +44,16 @@ export default function SettingsModal({
   const [qrUrl, setQrUrl] = useState("");
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  useEffect(() => {
+  // モーダルが開いた瞬間に保存済みの設定を読み直す。
+  // effect ではなく描画中に前回の isOpen と比べて更新する（React 推奨の「props の変化で state を調整する」形）
+  const [prevIsOpen, setPrevIsOpen] = useState(false);
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
     if (isOpen) {
       setSettings(getSettings());
       setSaveError(null);
     }
-  }, [isOpen]);
+  }
 
   useEffect(() => {
     if (isOpen) {

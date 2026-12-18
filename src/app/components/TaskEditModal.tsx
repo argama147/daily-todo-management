@@ -24,24 +24,11 @@ export default function TaskEditModal({ task, isOpen, onClose, onSave }: Props) 
   const [taskLists, setTaskLists] = useState<TaskList[]>([]);
   const [loadingLists, setLoadingLists] = useState(false);
 
-  // タスクリストを取得
-  const fetchTaskLists = async () => {
-    setLoadingLists(true);
-    try {
-      const response = await fetch("/api/tasks/lists");
-      if (response.ok) {
-        const data = await response.json();
-        setTaskLists(data.lists || []);
-      }
-    } catch (error) {
-      console.error("Failed to fetch task lists:", error);
-    } finally {
-      setLoadingLists(false);
-    }
-  };
-
-  // モーダルが開かれた時にタスクの値をセット
-  useEffect(() => {
+  // モーダルが開かれた時（task が変わった時）にタスクの値をセット。
+  // effect ではなく描画中に前回の task と比べて更新する（React 推奨の「props の変化で state を調整する」形）
+  const [prevTask, setPrevTask] = useState<Task | null>(null);
+  if (task !== prevTask) {
+    setPrevTask(task);
     if (task) {
       setTitle(task.title);
       setNotes(task.notes || "");
@@ -61,13 +48,33 @@ export default function TaskEditModal({ task, isOpen, onClose, onSave }: Props) 
       }
       setSelectedListId(task.listId);
     }
-  }, [task]);
+  }
 
-  // モーダルが開かれた時にタスクリストを取得
-  useEffect(() => {
+  // モーダルが開いた瞬間に「読み込み中」にする（取得そのものは下の effect で行う）
+  const [prevIsOpen, setPrevIsOpen] = useState(false);
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
     if (isOpen) {
-      fetchTaskLists();
+      setLoadingLists(true);
     }
+  }
+
+  // モーダルが開かれた時にタスクリストを取得（state の更新は応答を受けたコールバックの中だけで行う）
+  useEffect(() => {
+    if (!isOpen) return;
+    fetch("/api/tasks/lists")
+      .then(async (response) => {
+        if (response.ok) {
+          const data = await response.json();
+          setTaskLists(data.lists || []);
+        }
+      })
+      .catch((error) => {
+        console.error("Failed to fetch task lists:", error);
+      })
+      .finally(() => {
+        setLoadingLists(false);
+      });
   }, [isOpen]);
 
   if (!isOpen || !task) return null;
