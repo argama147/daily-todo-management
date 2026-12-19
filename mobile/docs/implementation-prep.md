@@ -69,7 +69,7 @@ I5・I7・I8 は共有の `.github/` と `.claude/rules/` を触るので、#162
 | --- | --- | --- | --- | --- |
 | H1 | Google Cloud | OAuth 同意画面（テスト中のまま、テストユーザーに自分を追加）、Tasks API の有効化、BFF 用の Web クライアント、Android クライアント（パッケージ名と、開発に使う端末のデバッグ鍵の SHA-1） | 実装フェーズの認証（A1、feature/signin）を始める前 | R2（パッケージ名）と R6（プロジェクト）の答え、I2 のデバッグ版 |
 | H2 | Cloudflare | アカウント、Workers の有効化、データベースの作成（R4 の答えによる）、手元の wrangler へのログイン | 実装フェーズで BFF を初めてデプロイする前 | R4 の答え |
-| H3 | GitHub | main のブランチ保護で、I5 と I7 の CI を必須チェックにする | I5・I7 のマージ後 | I5・I7 |
+| H3 | GitHub | main のブランチ保護で、I5 と I7 の CI を必須チェックにする（I7 は「BFF CI 結果」のジョブ） | I5・I7 のマージ後 | I5・I7 |
 
 Google Play Console の登録と署名鍵は、テスト〜リリースのフェーズで扱います（P10）。
 

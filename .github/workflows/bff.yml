@@ -1,0 +1,137 @@
+# モバイル版の BFF（bff/）と API 契約（api/）の CI（実装準備 I7）。デプロイはしない（R5）。
+# ワークフローは毎回動き、bff/・api/・このファイルが変わったときだけ中身のジョブを走らせる。
+# 最後の「BFF CI 結果」を main の必須チェックにする（H3）。paths で絞ると、
+# 関係のない PR で必須チェックが待ちのままになるため、この形にしている。
+name: BFF CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bff-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: 変更の確認
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      bff: ${{ steps.diff.outputs.bff }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # pull_request は main とのマージコミットを取るので、親（HEAD^1）が main の先頭になる
+          fetch-depth: 2
+
+      - name: bff/・api/ の変更を調べる
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="HEAD^1"
+          elif [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            echo "比べる元がないので、すべて確かめる"
+            echo "bff=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          else
+            git fetch --no-tags --depth=1 origin "$BEFORE"
+            base="$BEFORE"
+          fi
+          changed="$(git diff --name-only "$base" HEAD)"
+          echo "変わったファイル:"
+          echo "$changed"
+          if echo "$changed" | grep -qE '^(bff/|api/|\.github/workflows/bff\.yml$)'; then
+            echo "bff=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "bff=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  contract:
+    name: 契約の構文チェック（openapi.yaml）
+    needs: changes
+    if: needs.changes.outputs.bff == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: api
+    env:
+      REDOCLY_TELEMETRY: "off"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: bff/.node-version
+
+      - name: Redocly CLI で構文チェック
+        # 版は api/README.md と api/redocly.yaml にそろえる
+        run: npx --yes @redocly/cli@2.97.0 lint
+
+  bff:
+    name: 生成した型 / 型チェック / テスト
+    needs: changes
+    if: needs.changes.outputs.bff == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: bff
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: bff/.node-version
+          cache: npm
+          cache-dependency-path: bff/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: 生成した型が openapi.yaml と合っているか
+        run: |
+          npm run gen:types
+          if ! git diff --exit-code -- src/generated/openapi.d.ts; then
+            echo "::error file=bff/src/generated/openapi.d.ts::api/openapi.yaml から作った型が古いままです。bff/ で npm run gen:types を実行し、変わったファイルをコミットしてください。"
+            exit 1
+          fi
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+  result:
+    # H3 でこのジョブを main の必須チェックにする
+    name: BFF CI 結果
+    needs: [changes, contract, bff]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 結果をまとめる
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RUN_BFF: ${{ needs.changes.outputs.bff }}
+        run: |
+          echo "各ジョブの結果: $RESULTS"
+          echo "bff/・api/ の変更: ${RUN_BFF:-不明}"
+          for r in $RESULTS; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "::error::失敗または取り消されたジョブがあります（$r）"; exit 1 ;;
+            esac
+          done
