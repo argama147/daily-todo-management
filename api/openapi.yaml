@@ -590,9 +590,6 @@ components:
         - etag
         - webViewLink
       properties:
-        tempCiCheck:
-          description: "[一時] CI が赤になるかの確認用。直後のコミットで戻す"
-          $ref: "#/components/schemas/DoesNotExist"
         id:
           description: Google のタスクID。移動しても変わらない。
           type: string
