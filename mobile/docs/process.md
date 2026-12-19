@@ -34,7 +34,7 @@ argama147/daily-todo-management の main（6d4876c、2026-07-22 の PR #158 マ�
 既存の決まりには食い違いが2つあります。P3（マージで閉じる）と P4（spec.yml に一本化）で直し方が決まりました。共有の git.md は Web版のメンテナンスの Draft PR #162 が直しているので、spec.yml の一本化は #162 のマージ後に別の作業で行います。
 
 - git.md は「仕様Issueを作成・クローズしてから実装に着手」と書き、impl.md は実装PRに `Closes #` を書く決まりです。Issue を閉じる時期が二通りに読めます。
-- git.md とスキルは `spec.md` テンプレートを指していますが、実際にあるのは spec.yml と「仕様の追加-変更.md」の2つです。
+- git.md とスキルは `spec.md` テンプレートを指していますが、実際にあるのは spec.yml と「仕様の追加-変更.md」の2つです。→ 実装準備 I8（#176）で spec.yml に一本化し、git.md・pr-templates.md・スキルを spec.yml にそろえました。
 
 ## フェーズと完了条件
 
