@@ -69,8 +69,34 @@ curl -i http://localhost:8787/api/v1/snapshot -H 'X-App-Version: 1.0.0+1'
 
 秘密の値はリポジトリにもチャットにも書きません。手元では [.dev.vars.example](.dev.vars.example) を `.dev.vars` にコピーして値を入れ（`.dev.vars` は Git に入りません）、本番は本人が `wrangler secret put <名前>` で入れます。
 
+## CI
+
+[.github/workflows/bff.yml](../.github/workflows/bff.yml)（I7）が、PR と main への push のたびに動きます。中身のジョブが走るのは `bff/`、`api/`、bff.yml 自身が変わったときだけで、それ以外は飛ばして緑になります。デプロイはしません（R5）。
+
+```mermaid
+flowchart LR
+  ev["PR / main への push"] --> ch{"変更の確認<br/>bff/・api/・bff.yml"}
+  ch -->|"変わった"| con["契約の構文チェック<br/>Redocly CLI"]
+  ch -->|"変わった"| bff["生成した型 → 型チェック → テスト"]
+  ch -->|"変わっていない"| skip["飛ばす"]
+  con & bff & skip --> res["BFF CI 結果<br/>（H3 で必須チェックにする）"]
+  classDef job fill:#dbe8fb,stroke:#3b6db3,color:#1b1b1b
+  classDef req fill:#f9dca4,stroke:#b07a10,color:#1b1b1b
+  class ch,con,bff,skip job
+  class res req
+```
+
+| ジョブ | 確かめること | 手元で同じことをするには |
+| --- | --- | --- |
+| 契約の構文チェック | api/openapi.yaml が Redocly の recommended に合う | `cd api && npx @redocly/cli@2.97.0 lint` |
+| 生成した型 | `src/generated/openapi.d.ts` が openapi.yaml から作り直したものと同じ | `npm run gen:types` のあと `git diff` が空 |
+| 型チェック | tsc が通る | `npm run typecheck` |
+| テスト | Vitest が通る（JSON 例と openapi.yaml の照合を含む） | `npm test` |
+| BFF CI 結果 | 上のどれも失敗していない。H3 で main の必須チェックにするのはこのジョブ | — |
+
+openapi.yaml を変えたのに型を作り直し忘れると「生成した型」のジョブが赤になります。`npm run gen:types` を実行して、変わった `openapi.d.ts` を同じ PR でコミットしてください。
+
 ## まだしないこと
 
 - 各ルートの中身（認証、Google Tasks API の呼び出し、D1 の表とマイグレーション）: 実装フェーズ
-- CI（型チェック、テスト、openapi.yaml の構文チェック、生成した型が最新かの確認）: I7
 - デプロイ、Cloudflare のアカウントと D1 の作成: H2 と実装フェーズ
