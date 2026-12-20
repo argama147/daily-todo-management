@@ -1,4 +1,4 @@
-# OpenAPI の構文チェック（Redocly CLI）の設定。api/ で `npx @redocly/cli@2.95.1 lint` を実行する。
+# OpenAPI の構文チェック（Redocly CLI）の設定。api/ で `npx @redocly/cli@2.97.0 lint` を実行する。
 apis:
   bff-v1:
     root: ./openapi.yaml

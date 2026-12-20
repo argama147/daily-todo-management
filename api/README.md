@@ -98,10 +98,10 @@ api-contract.md の9本のエンドポイントと14のエラーコードに、�
 
 ```bash
 cd api
-REDOCLY_TELEMETRY=off npx @redocly/cli@2.95.1 lint
+REDOCLY_TELEMETRY=off npx @redocly/cli@2.97.0 lint
 ```
 
-Redocly CLI の版は 2026-12-18 に npm で確かめた最新の安定版です。CI（I7）に入れるときに版を確かめ直します。
+Redocly CLI の版は 2026-12-19 に npm で確かめた最新の安定版（2.97.0）で、CI（[.github/workflows/bff.yml](../.github/workflows/bff.yml)、I7）も同じ版を使います。版を上げるときは、このファイル、redocly.yaml、bff.yml の3か所をそろえます。
 
 ## 変えるときの決まり
 
