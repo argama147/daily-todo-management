@@ -85,8 +85,8 @@ Web版のメンテナンスはモバイル版と別に進めるので、mobile �
 
 ### CI の案
 
-- **動く時:** `mobile/**` が変わる PR と main への push。Web版だけの変更では動かさない。
-- **shared（KMP）:** 共通コードの単体テスト。
+- **動く時:** PR と main への push。ワークフローは毎回動かし、関係する変更がないときは中身を飛ばす（必須チェックが待ちのまま止まらないようにするため）。
+- **shared（KMP）:** Android と jvm のビルド、共通コードの単体テスト。先に作った（`.github/workflows/mobile.yml`、2026-12-23）。下の android から先は I5 で同じファイルに足す。
 - **android:** デバッグビルド、単体テスト、Android Lint。
 - **書式と静的解析:** ktlint と detekt（P8）。
 - **スクリーンショットテスト:** Roborazzi で主要画面の差分を PR に出す（P9）。

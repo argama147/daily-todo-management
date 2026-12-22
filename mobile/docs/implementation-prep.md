@@ -6,7 +6,7 @@
 
 ## 作業の流れ
 
-BFF の側（I1・I6・I7）とテンプレートの一本化（I8）は終わりました。今は BFF の中身（B1〜B5）と共通ビルド（M1〜M4）を並行で進め、Android アプリの骨組みはドメインとパッケージ名が決まりしだい始めます。
+BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）は終わりました。今は BFF の中身（B1〜B5）と共通ビルドの中身（M2〜M4）を並行で進め、Android アプリの骨組みはドメインとパッケージ名が決まりしだい始めます。
 
 ```mermaid
 flowchart LR
@@ -15,14 +15,15 @@ flowchart LR
   I6["I6 BFFの骨組み<br/>済み"]
   I7["I7 BFF・契約のCI<br/>済み"]
   I8["I8 テンプレート一本化<br/>済み"]
-  I2s["I2-shared（M1）<br/>共通ビルドの骨組み"]
+  I2s["I2-shared（M1）<br/>共通ビルドの骨組み<br/>済み"]
+  I5s["I5-shared<br/>共通ビルドのCI<br/>済み"]
   M["M2〜M4<br/>共通ビルドの中身"]
   B["B1〜B5<br/>BFFの中身"]
   dom["ドメインと<br/>パッケージ名（R2）"]
   I2a["I2-android<br/>アプリの骨組み"]
   I3["I3 ktlint・detekt"]
   I4["I4 テストの枠<br/>Roborazzi"]
-  I5["I5 モバイルのCI"]
+  I5["I5 モバイルのCI<br/>Androidの分を足す"]
   H1w["H1 BFF用の<br/>Webクライアント"]
   chk["本物のGoogleで確認"]
   H["H1の残り・H2・H3"]
@@ -31,17 +32,18 @@ flowchart LR
   I1 --> I6 --> I7
   I6 --> B --> chk
   H1w --> chk
-  I2s --> M
+  I2s --> I5s --> M
   I2s --> I2a
   dom --> I2a
   I2a --> I3 & I4 --> I5 --> done
+  I5s --> I5
   M & chk & H & I7 & I8 --> done
   classDef fin stroke:#16a34a,stroke-width:2px
   classDef claude stroke:#3b82f6,stroke-width:3px
   classDef you stroke:#d97706,stroke-width:3px
   classDef wait stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
-  class I0,I1,I6,I7,I8 fin
-  class I2s,M,B claude
+  class I0,I1,I6,I7,I8,I2s,I5s fin
+  class M,B claude
   class dom,H1w,H you
   class I2a,I3,I4,I5,chk wait
 ```
@@ -50,12 +52,13 @@ flowchart LR
 
 ### 2026-12-22 に変えた順番
 
-ドメインの登録を待つ間も進められるように、元の順番から2つ変えました（2026-12-22 に決定）。
+ドメインの登録を待つ間も進められるように、元の順番から3つ変えました（上の2つは 2026-12-22、CI は 2026-12-23 に決定）。
 
 | 変えた点 | 元の順番 | 今の順番 | 理由 |
 | --- | --- | --- | --- |
 | I2 を2つに分ける | shared と android を1つの作業で作る | 共通ビルド（I2-shared）を先に作り、アプリの骨組み（I2-android）はドメインとパッケージ名が決まってから | 公開後に変えられない名前（applicationId）を使うのは Android アプリだけ |
 | 中身の実装を先に始める | 実装準備をすべて終えてから実装フェーズに入る | BFF の中身（B1〜B5）と共通ビルドの中身（M1〜M4）を並行で進める | BFF の準備（I1・I6・I7）は終わっていて、ドメインにも左右されない |
+| I5 のうち共通ビルドの分を先に作る | I3・I4 の後に、共通ビルドとアプリの CI をまとめて作る | 共通ビルドの CI（I5-shared）を M2 の前に作り、アプリの分は I5 で同じワークフローに足す | 元の順番だと、M2〜M4 の PR でテストが自動で動かない |
 
 どれも1つの作業を1つの仕様Issueと1つのDraft PRで進めます。
 
@@ -83,7 +86,8 @@ I0〜I8 はまだ機能を作らず、ビルドとテストが空のまま通る
 | I2-android | Gradle の骨組みのうち Android アプリ | convention plugin の残り4つ、android ビルド（11モジュール）。app は Hilt とライト・ダークのテーマだけの空画面 | I2-shared、R2 の答え（ドメインとパッケージ名） | `mobile/android` で `./gradlew build` が通る。デバッグ版が起動して空画面が出る。Google Maven の版を確かめて catalog に書いた。依存の向きが design.md の図どおり | spec, mobile |
 | I3 | ktlint と detekt（P8） | build-logic への組み込みと設定ファイル。ベースラインは作らない | I2-android | 両ビルドで ktlint と detekt が通る | spec, mobile |
 | I4 | テストの枠（P9） | shared の commonTest（kotlin.test、Turbine、Ktor MockEngine）の見本1本、android の JUnit 5 と core:testing、Roborazzi の枠（designsystem の見本1枚）、commonTest から `api/fixtures/` を読む仕組み | I1、I2-android | jvmTest、testDebugUnitTest、Roborazzi の照合が通る | spec, mobile |
-| I5 | モバイルの CI（P7） | `.github/workflows/` にモバイル用を1つ。mobile/\*\* と api/\*\* の変更と main への push で、shared のテスト、android のビルド・テスト・Lint、ktlint、detekt、Roborazzi の照合を回し、差分画像を PR に出す | I3、I4、#162 のマージ | PR で緑になる。わざと落とした変更で赤になる。Web版だけの変更では動かない | spec, mobile |
+| I5-shared | モバイルの CI のうち共通ビルド | `.github/workflows/mobile.yml`。共通ビルドと api/ の変更で `mobile/shared` の `./gradlew build` を動かし、「モバイル CI 結果」にまとめる | I2-shared | PR で緑になる。わざと落とした変更で赤になる。関係のない変更では中身を飛ばす | spec, mobile |
+| I5 | モバイルの CI の残り（P7） | `mobile.yml` に足す。android のビルド・テスト・Lint、ktlint、detekt、Roborazzi の照合を回し、差分画像を PR に出す。「モバイル CI 結果」の名前は変えない | I3、I4、I5-shared | PR で緑になる。わざと落とした変更で赤になる。Web版だけの変更では中身を飛ばす | spec, mobile |
 | I6 | BFF の骨組み（P11） | `bff/`（TypeScript、Cloudflare Workers）。wrangler の設定、openapi.yaml から生成した型、テストの仕組み、fixtures との照合テストの枠。/api/v1 の各ルートは未実装の印（501）を返すだけ | I1、R3・R4 の答え | 型チェックとテストが通る。ローカルで起動できる。デプロイはしない | spec, bff |
 | I7 | BFF と契約の CI | `.github/workflows/` に BFF 用を1つ。bff/\*\* と api/\*\* の変更で、型チェック、テスト、openapi.yaml の構文チェック、生成した型が最新かの確認 | I6、#162 のマージ、R5 の答え | PR で緑になる。わざと落とした変更で赤になる | spec, bff |
 | I8 | Issue テンプレートの一本化（P4） | 仕様Issueのテンプレートを spec.yml だけにし、git.md とスキルの書き方をそろえる。Web版にも影響 | #162 のマージ | テンプレートが spec.yml だけ。git.md とスキルが spec.yml を指す | spec |
@@ -98,7 +102,7 @@ I5・I7・I8 は共有の `.github/` と `.claude/rules/` を触るので、#162
 | --- | --- | --- | --- | --- |
 | H1 | Google Cloud | OAuth 同意画面（テスト中のまま、テストユーザーに自分を追加）、Tasks API の有効化、BFF 用の Web クライアント、Android クライアント（パッケージ名と、開発に使う端末のデバッグ鍵の SHA-1） | 実装フェーズの認証（A1、feature/signin）を始める前 | R2（パッケージ名）と R6（プロジェクト）の答え、I2-android のデバッグ版。BFF 用の Web クライアントだけはどちらも要らず、B5 が終わるころに作る |
 | H2 | Cloudflare | アカウント、Workers の有効化、データベースの作成（R4 の答えによる）、手元の wrangler へのログイン | 実装フェーズで BFF を初めてデプロイする前 | R4 の答え |
-| H3 | GitHub | main のブランチ保護で、I5 と I7 の CI を必須チェックにする（I7 は「BFF CI 結果」のジョブ） | I5・I7 のマージ後 | I5・I7 |
+| H3 | GitHub | main のブランチ保護で、モバイルと BFF の CI を必須チェックにする（「モバイル CI 結果」と「BFF CI 結果」の2つのジョブ） | I5-shared・I7 のマージ後。I5 で中身が増えても設定し直さなくてよい | I5-shared・I7 |
 
 Google Play Console の登録と署名鍵は、テスト〜リリースのフェーズで扱います（P10）。
 
@@ -142,4 +146,4 @@ R2 は自分のドメインから作る名前にするため保留中です。�
 | I4 | Roborazzi の実行方法、画像の置き場所 | JVM 上（Robolectric）で動かし、基準画像はリポジトリに入れる |
 | I1 | OpenAPI の構文チェックの道具 | Redocly CLI か Spectral |
 | I6 | TypeScript の型生成、テストの道具、Node の版 | openapi-typescript、Vitest と Workers 用の実行環境 |
-| I5・I7 | GitHub Actions の部品 | 公式の setup-java、Gradle の setup、setup-node。版は作る日に確かめる |
+| I5-shared・I7 | GitHub Actions の部品 | 決めた。公式の setup-java（Gradle のキャッシュも任せる）、Gradle の wrapper-validation、setup-node。版は各ワークフローに書いた |
