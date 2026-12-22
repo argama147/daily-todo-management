@@ -1,14 +1,34 @@
 // BFF の応答を api/fixtures/ の JSON 例と比べる。
-// I6 では各ルートの中身がないので、IMPLEMENTED に入れたものだけを例と比べ、残りは「契約の形の 501」を確かめる。
+// 中身を作ったルート（IMPLEMENTED）だけを例と比べ、残りは「契約の形の 501」を確かめる。
 // 実装フェーズでルートを作ったら、その operationId を IMPLEMENTED に足す。
 import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { OperationId } from "../src/routes";
 import { findOperation, type Fixture, fixtures, validate, validateResponse } from "./contract";
+import { resetDb, seedSession } from "./db";
 
-const IMPLEMENTED: ReadonlySet<OperationId> = new Set<OperationId>([]);
+const IMPLEMENTED: ReadonlySet<OperationId> = new Set<OperationId>(["authRefresh", "authSignout"]);
 
 const ORIGIN = "https://bff.test";
+
+const ACCESS_TOKEN = "at_example_access_0001";
+const REFRESH_TOKEN = "rt_example_refresh_0001";
+
+/** 例のトークンが D1 にどんな状態で入っているか。書いていない例は、使えるセッションがある。 */
+const SEEDS: Readonly<Record<string, "none" | "expired">> = {
+  "authRefresh/401-SESSION_EXPIRED.json": "none",
+  "authSignout/401-UNAUTHENTICATED.json": "expired",
+};
+
+beforeEach(resetDb);
+
+const seed = (state: "valid" | "expired") =>
+  seedSession({
+    accessToken: ACCESS_TOKEN,
+    accessExpiresAt: state === "expired" ? 0 : Date.now() + 60_000,
+    refreshToken: REFRESH_TOKEN,
+    refreshExpiresAt: Date.now() + 60_000,
+  });
 
 function toRequest(fixture: Fixture): Request {
   const url = new URL(fixture.request.path, ORIGIN);
@@ -35,6 +55,13 @@ function withRequestId(body: unknown, requestId: string): unknown {
   if (body === null || typeof body !== "object" || !("error" in body)) return body;
   const { error } = body as { error: Record<string, unknown> };
   return { error: { ...error, requestId } };
+}
+
+/** トークンと期限は毎回変わるので、比べる前に例の値にそろえる。形は validateResponse で確かめる。 */
+function withTokens(actual: unknown, example: unknown): unknown {
+  if (actual === null || typeof actual !== "object" || !("accessToken" in actual)) return actual;
+  const { accessToken, accessTokenExpiresAt, refreshToken } = example as Record<string, unknown>;
+  return { ...actual, accessToken, accessTokenExpiresAt, refreshToken };
 }
 
 function expectErrorShape(res: Awaited<ReturnType<typeof send>>, code: string) {
@@ -81,16 +108,23 @@ describe("共通の決まり", () => {
 });
 
 describe("api/fixtures の例と BFF の応答", () => {
-  describe.each(fixtures.filter(([, f]) => f.operationId !== null))("%s", (_path, fixture) => {
+  describe.each(fixtures.filter(([, f]) => f.operationId !== null))("%s", (path, fixture) => {
     const operationId = fixture.operationId as OperationId;
     const isUpgrade = fixture.response.status === 426;
+
+    beforeEach(async () => {
+      const state = SEEDS[path] ?? "valid";
+      if (state !== "none") await seed(state);
+    });
 
     if (isUpgrade || IMPLEMENTED.has(operationId)) {
       it("例と同じ応答を返す", async () => {
         const res = await send(toRequest(fixture));
         expect(res.status).toBe(fixture.response.status);
         expect(validateResponse(findOperation(operationId), res)).toEqual([]);
-        expect(res.body).toEqual(withRequestId(fixture.response.body, res.headers["x-request-id"] ?? ""));
+        expect(withTokens(res.body, fixture.response.body)).toEqual(
+          withRequestId(fixture.response.body, res.headers["x-request-id"] ?? ""),
+        );
       });
       return;
     }

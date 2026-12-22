@@ -22,7 +22,7 @@
 | 最初の版はキャッシュ表示（Q7） | 一覧は1回の応答で丸ごと返し、そのまま端末に保存できる形にする |
 | Googleのトークンは BFF だけが持つ | 端末にはアプリ用のセッションだけを返す |
 
-この契約の形に効くアプリ用セッションの形（D2）と100件を超えるタスクの扱い（D4）は決まりました。まだ決まっていないトークンの保管先、設定同期の保存先、OAuthの審査、端末内のキャッシュの保存方式は、この契約の形を変えません。
+この契約の形に効くアプリ用セッションの形（D2）と100件を超えるタスクの扱い（D4）は決まりました。トークンの保管先は D1 です（R4、N4）。まだ決まっていない設定同期の保存先、OAuthの審査、端末内のキャッシュの保存方式は、この契約の形を変えません。
 
 ## 今のWeb版のAPI
 
@@ -131,7 +131,7 @@ id は Google の sub（利用者ごとに変わらない番号）です。設�
 端末はGoogleの認可コード（serverAuthCode）をBFFに渡し、代わりにアプリ用の accessToken と refreshToken を受け取ります。Google の access\_token と refresh\_token は端末に返しません。
 
 1. アプリが Play services の AuthorizationClient で、tasks を含むスコープと requestOfflineAccess（BFF の Web クライアントID）を指定して serverAuthCode を受け取る
-2. A1 に serverAuthCode を送る。BFF は Google と交換し、id\_token で利用者（sub）を確かめ、tasks スコープが許可されたかを確かめ、Google の refresh\_token を保管する（保管先は未決）
+2. A1 に serverAuthCode を送る。BFF は Google と交換し、id\_token で利用者（sub）を確かめ、tasks スコープが許可されたかを確かめ、Google の refresh\_token を暗号化して D1 に保管する（R4、N4）
 3. BFF はアプリ用の accessToken（短命）と refreshToken（長命）を返す
 4. 端末は 401 UNAUTHENTICATED を受けたら A2 で更新し、元の要求を1回だけやり直す（Ktor の Auth プラグインの refreshTokens に当たる）
 5. A2 が SESSION\_EXPIRED、またはどこかで REAUTH\_REQUIRED が返ったら、サインイン画面に戻す
@@ -155,7 +155,7 @@ sequenceDiagram
   App->>BFF: 元の要求を1回だけやり直す
 ```
 
-セッションは、短命の不透明な accessToken（寿命15分）と、使うたびに新しくなる refreshToken（寿命90日）です（D2）。
+セッションは、短命の不透明な accessToken（寿命15分）と、使うたびに新しくなる refreshToken（寿命90日）です（D2）。端末ごとに1つ作り、同じアカウントで複数の端末にサインインできます（N2）。
 
 ### A1 POST /api/v1/auth/google
 
@@ -186,11 +186,46 @@ sequenceDiagram
 { "refreshToken": "rt_..." }
 ```
 
-200 の応答は A1 から user を除いた形（accessToken、accessTokenExpiresAt、refreshToken）です。refreshToken は毎回新しくなり（寿命90日）、古いものは使えなくなります。無効な refreshToken には 401 SESSION\_EXPIRED を返します。
+200 の応答は A1 から user を除いた形（accessToken、accessTokenExpiresAt、refreshToken）です。refreshToken は毎回新しくなり（寿命90日）、渡した古いものは使い終わりになります。
+
+電波が切れて応答を受け取れないと、端末には古い refreshToken しか残りません。そこで、使い終わったものがもう一度届いたときは、60秒以内かどうかで分けます（N3）。
+
+```mermaid
+flowchart TD
+  r["refreshToken が届く"] --> known{"BFF にあるか"}
+  known -->|"ない"| e1["401 SESSION_EXPIRED"]
+  known -->|"ある"| used{"使い終わっているか"}
+  used -->|"まだ使っていない"| ttl{"90日以内か"}
+  used -->|"60秒以内に使った"| ttl
+  used -->|"60秒より前に使った"| cut["この端末のセッションを切る"] --> e2["401 SESSION_EXPIRED"]
+  ttl -->|"はい"| ok["200 新しい組を返す"]
+  ttl -->|"いいえ"| e1
+  classDef good stroke:#2e8b57,stroke-width:3px
+  classDef bad stroke:#c0392b,stroke-width:3px
+  classDef cutoff stroke:#c0392b,stroke-width:3px,stroke-dasharray:5 5
+  class ok good
+  class e1,e2 bad
+  class cut cutoff
+```
+
+緑の枠は続けて使える、赤い枠はサインインし直し、赤い点線の枠はセッションを切る動きです。
+
+| 場面 | BFF の動き |
+| --- | --- |
+| 60秒以内にもう一度届いた | また新しい組を返す。前に返した組とは別の値（BFF はハッシュしか持たないので、同じ値は返せない）。60秒は最初に使ったときから数え、使い直しても延びない |
+| 同じ refreshToken が同時に2回届いた | どちらにも、使える組を返す。アプリは最後に保存したほうを使えばよい |
+| 2組できた後、片方で更新した | もう片方も使い終わりになり、60秒を過ぎて届くとセッションを切る |
+| 更新した後の、前の accessToken | 自分の期限（15分）までは使える。送信中の要求を落とさないため |
+
+| エラー | いつ |
+| --- | --- |
+| 400 INVALID\_ARGUMENT | refreshToken がない、契約にない項目がある |
+| 401 SESSION\_EXPIRED | refreshToken が無効（知らない値、期限切れ、使い終わって60秒を過ぎた、サインアウト済み） |
+| 401 REAUTH\_REQUIRED | Google 側で許可が取り消された（B2 で作る） |
 
 ### A3 POST /api/v1/auth/signout
 
-Bearer つきの空のボディで、204 を返します。BFF はこのセッションを消します。Google の許可は取り消しません（D3）。許可の取り消しは設定画面に別の操作として置きます。
+Bearer つきの空のボディで、204 を返します。BFF はこのセッションを消します。同じアカウントでサインインしているほかの端末は、そのまま使えます（N2）。Google の許可は取り消しません（D3）。許可の取り消しは設定画面に別の操作として置きます。
 
 Google 側で許可が取り消された、または Google の refresh\_token が失効したときは、どのAPIも 401 REAUTH\_REQUIRED を返します。
 
@@ -380,6 +415,18 @@ D1〜D13はすべて2026-12-17に本人がチャットで決めました。こ�
 | D11 | 古いアプリを止める仕組み | X-App-Version と 426 UPGRADE\_REQUIRED を初版から入れる |
 | D12 | 割り当てタスク | 返さない（Web版と同じ） |
 | D13 | API契約の定義方法 | OpenAPI 3.1 を正にする。TypeScript の型は生成し、Kotlin の DTO は手書きして共通の JSON 例で照合する |
+
+### セッションの決定（N2〜N4）
+
+BFF のログインの土台を作る前に、2026-12-23 に本人がチャットで決めました。番号は、1月3日までの作業順の案で付けたものです。
+
+| # | 決めたこと | 決定 | 理由 |
+| --- | --- | --- | --- |
+| N2 | 同じアカウントで複数の端末にサインインできるか | できる。サインアウトはその端末だけ | 2台持ちや買い替えのときに困らない |
+| N3 | 使い終わった refreshToken がもう一度届いたら | 60秒以内なら通す。過ぎていたら、その端末のセッションだけ切る | 通信が切れただけならサインインし直さずに済む。60秒を過ぎたものは、盗まれた可能性があるとみて止める |
+| N4 | Google の refresh\_token の守り方 | 暗号化して D1 に置き、鍵は Workers の秘密の値に置く | D1 の中身だけが漏れても、Google のタスクは読まれない |
+
+D1 の表と実装は [bff/README.md](../../bff/README.md) にあります。
 
 [全体設計](design.md) の未決事項「API契約の定義方法」と「100件を超えるタスク」も、この決定に合わせて決定に直しました。
 

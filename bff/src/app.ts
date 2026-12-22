@@ -1,26 +1,44 @@
-import { Hono } from "hono";
+import { type Handler, Hono } from "hono";
+import { authRefresh, authSignout } from "./auth/handlers";
+import type { Session } from "./auth/sessions";
+import type { Clock } from "./clock";
 import { errorResponse } from "./errors";
 import { appVersion } from "./middleware/app-version";
+import { bearerAuth } from "./middleware/bearer-auth";
 import { requestId } from "./middleware/request-id";
-import { ROUTES } from "./routes";
+import { type OperationId, ROUTES } from "./routes";
 
 export type AppEnv = {
   Bindings: Env;
-  Variables: { requestId: string };
+  Variables: {
+    requestId: string;
+    /** Bearer の確認を通ったルートだけに入る（routes.ts の auth が "bearer"）。 */
+    session: Session;
+  };
 };
 
-export function createApp() {
+/**
+ * 未実装の印。501 は契約（openapi.yaml）にない一時的な状態で、実装フェーズで各ルートの中身に置き換える。
+ * 形だけは契約の ErrorResponse に合わせ、code は INTERNAL にする。
+ */
+const notImplemented =
+  (operationId: OperationId): Handler<AppEnv> =>
+  (c) =>
+    errorResponse(c, 501, "INTERNAL", `${operationId} is not implemented yet`);
+
+export function createApp({ now = Date.now }: { now?: Clock } = {}) {
   const app = new Hono<AppEnv>();
+  const handlers: Partial<Record<OperationId, Handler<AppEnv>>> = {
+    authRefresh: authRefresh(now),
+    authSignout: authSignout(),
+  };
 
   app.use("*", requestId());
   app.use("/api/v1/*", appVersion());
 
   for (const route of ROUTES) {
-    app.on(route.method, route.path, (c) =>
-      // 未実装の印。501 は契約（openapi.yaml）にない一時的な状態で、実装フェーズで各ルートの中身に置き換える。
-      // 形だけは契約の ErrorResponse に合わせ、code は INTERNAL にする。
-      errorResponse(c, 501, "INTERNAL", `${route.operationId} is not implemented yet`),
-    );
+    if (route.auth === "bearer") app.on(route.method, route.path, bearerAuth(now));
+    app.on(route.method, route.path, handlers[route.operationId] ?? notImplemented(route.operationId));
   }
 
   app.notFound((c) => errorResponse(c, 404, "NOT_FOUND", "route not found"));
