@@ -9,7 +9,7 @@ name: モバイル CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, tmp/mobile-shared-ci-check]
 
 permissions:
   contents: read
