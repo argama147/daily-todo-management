@@ -1,0 +1,121 @@
+# モバイル版の CI。今は共通ビルド（mobile/shared）だけで、Android アプリの分は I5 で足す。
+# ワークフローは毎回動き、共通ビルド・api/・このファイルが変わったときだけ中身のジョブを走らせる。
+# 最後の「モバイル CI 結果」を main の必須チェックにする（H3）。paths で絞らない理由は bff.yml と同じ。
+#
+# I5 で広げるとき: changes に出力（android）を、下に android のジョブを足し、result の needs に加える。
+# 必須チェックの名前は変えない。
+name: モバイル CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: 変更の確認（モバイル）
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shared: ${{ steps.diff.outputs.shared }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # pull_request は main とのマージコミットを取るので、親（HEAD^1）が main の先頭になる
+          fetch-depth: 2
+
+      - name: 共通ビルドに関係する変更を調べる
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="HEAD^1"
+          elif [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            echo "比べる元がないので、すべて確かめる"
+            echo "shared=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          else
+            git fetch --no-tags --depth=1 origin "$BEFORE"
+            base="$BEFORE"
+          fi
+          changed="$(git diff --name-only "$base" HEAD)"
+          echo "変わったファイル:"
+          echo "$changed"
+          # api/ は、共通ビルドのテストが api/fixtures/ の例を読むため（M2・M3）。文書（.md）だけの変更は除く
+          if echo "$changed" | grep -vE '\.md$' \
+            | grep -E '^(mobile/(shared|build-logic|gradle)/|api/|\.github/workflows/mobile\.yml$)'; then
+            echo "shared=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "shared=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  shared:
+    name: 共通ビルド（Android・jvm のビルドとテスト）
+    needs: changes
+    if: needs.changes.outputs.shared == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile/shared
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Gradle Wrapper の jar が公式のものか
+        uses: gradle/actions/wrapper-validation@v6
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          # 版は mobile/gradle/libs.versions.toml の jdk にそろえる
+          java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            mobile/gradle/libs.versions.toml
+            mobile/**/*.gradle.kts
+            mobile/**/gradle.properties
+            mobile/**/gradle-wrapper.properties
+
+      - name: ビルドとテスト
+        run: ./gradlew build --console=plain
+
+      - name: 落ちたときのテスト結果を残す
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shared-test-reports
+          path: mobile/shared/*/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  result:
+    # H3 でこのジョブを main の必須チェックにする
+    name: モバイル CI 結果
+    needs: [changes, shared]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 結果をまとめる
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RUN_SHARED: ${{ needs.changes.outputs.shared }}
+        run: |
+          echo "各ジョブの結果: $RESULTS"
+          echo "共通ビルドに関係する変更: ${RUN_SHARED:-不明}"
+          for r in $RESULTS; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "::error::失敗または取り消されたジョブがあります（$r）"; exit 1 ;;
+            esac
+          done
