@@ -31,3 +31,10 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           ./gradlew -q :data:dependencies --configuration androidCompileClasspath | head -40
+      - name: バイトコードの版
+        working-directory: mobile/shared
+        run: |
+          for m in model network; do
+            mkdir -p "$RUNNER_TEMP/$m/c" && unzip -q "$m/build/outputs/aar/$m.aar" classes.jar -d "$RUNNER_TEMP/$m" && unzip -q "$RUNNER_TEMP/$m/classes.jar" -d "$RUNNER_TEMP/$m/c"
+            echo "android $m: $(find "$RUNNER_TEMP/$m/c" -name '*.class' | xargs -r file | sort | cut -c1-200)"
+          done
