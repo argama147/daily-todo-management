@@ -2,7 +2,7 @@
 
 Android アプリが使う Model 層です。画面を知らないもの（モデル、並べ分け、BFF との通信、Repository）だけを置きます。設計の正は [../docs/design.md](../docs/design.md) です。
 
-今は骨組みの段階で、各モジュールには依存とプラグインがつながっていることを確かめる最小のコードとテストだけがあります。中身は M2〜M4（[../docs/implementation-prep.md](../docs/implementation-prep.md)）で作ります。
+今は `:model` にタスクのモデルと並べ分け（M2）があります。`:network` と `:data` は骨組みの段階で、依存とプラグインがつながっていることを確かめる最小のコードとテストだけです。中身は M3 と M4（[../docs/implementation-prep.md](../docs/implementation-prep.md)）で作ります。
 
 ## 中の作り
 
@@ -33,7 +33,7 @@ flowchart LR
 | --- | --- |
 | group とパッケージ | `com.argama147.todo.shared`。android 側は `com.argama147.todo.shared:data` で取り込む |
 | ターゲット | Android（minSdk 28）と jvm。jvm はテストを速く回すためのもので、アプリには使わない |
-| テスト | 共通のテストは `commonTest` に置き、jvm で実行する |
+| テスト | 共通のテストは `commonTest` に置き、jvm で実行する。`api/fixtures/` のファイルを読むテストだけは `jvmTest` に置く |
 
 ## 使い方
 
@@ -44,6 +44,24 @@ cd mobile/shared
 ./gradlew build     # Android と jvm のビルド、テスト
 ./gradlew jvmTest   # テストだけ
 ```
+
+## 並べ分けの使い方
+
+`TaskCategorizer`（`:model`）に、BFF から受け取ったリストとタスクを渡します。並び順の決まりは [design.md の「並べ分けの決まり」](../docs/design.md#並べ分けの決まり)にあります。
+
+```kotlin
+val timeZone = TimeZoneContext.System.currentTimeZone()
+val today = Clock.System.todayIn(timeZone)
+
+val dueGroups = TaskCategorizer.groupByDue(lists, tasks, today, timeZone)   // 期限別の9区分
+val listGroups = TaskCategorizer.groupByList(lists, tasks)                  // リスト別
+```
+
+| 使うもの | 中身 |
+| --- | --- |
+| `DueGroup.category` / `tasks` / `count` | 区分、並べたタスク、タブの件数 |
+| `ListGroup.activeTasks` | 未完了のタスク。`ListedTask.depth` が字下げの深さ |
+| `ListGroup.completedTasks` / `count` | 完了したタスク、タブの件数（未完了だけ） |
 
 ## CI
 
