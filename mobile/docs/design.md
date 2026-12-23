@@ -125,8 +125,8 @@ KMP側には「画面を知らないもの」だけを置きます。ドメイ�
 | モジュール | 置くもの | 主な依存 |
 | --- | --- | --- |
 | :shared:model | Task、TaskList、TaskId などの値クラス、TaskStatus、DueCategory（期限切れ・本日・明日・明後日・一週間・一週間より先などの期限別の区分）、ViewMode（期限別・リスト別）、AppSettings、TaskFilterSet、NotificationSettings、TaskHistoryItem と TaskOperation（sealed）、AppError（sealed）。純粋関数として、期限別の並べ分け（TaskCategorizer、今日の日付と端末のタイムゾーンを引数で受ける）、リスト別の並べ（手動順）、フィルターセットの適用、区分ごとの件数、通知の対象と内容の計算、Undo可否と逆操作の計算 | kotlinx-datetime、kotlinx-serialization（設定のJSON化だけ） |
-| :shared:network | BFF契約のDTO（@Serializable）、BffApi インタフェースと Ktor 実装（リストと未整列タスクの取得、追加・更新・削除・tasks.move による移動・並べ替え）、AuthTokenProvider インタフェース、HTTPエラーから AppError への変換 | Ktor client core（エンジンは呼び出し側から渡す）、ContentNegotiation、Auth（Bearer） |
-| :shared:data | TaskRepository、TaskListRepository、SettingsRepository、HistoryRepository のインタフェースと実装、DTOからモデルへの変換、楽観的更新とロールバック、削除の保留と取り消し、前回取得した一覧のキャッシュ | :shared:model、:shared:network、Coroutines、DataStore（KMP版、Preferences） |
+| :shared:network | BFF契約のDTO（@Serializable）、BffApi インタフェースと Ktor 実装（リストと未整列タスクの取得、追加・更新・削除・tasks.move による移動・並べ替え）、AuthTokenProvider インタフェース、accessToken の付与と更新、HTTPエラーから AppError への変換、DTOからモデルへの変換関数 | Ktor client core（エンジンは呼び出し側から渡す）、ContentNegotiation、Auth（Bearer） |
+| :shared:data | TaskRepository、TaskListRepository、SettingsRepository、HistoryRepository のインタフェースと実装（モデルへの変換は :shared:network の関数を呼ぶ）、楽観的更新とロールバック、削除の保留と取り消し、前回取得した一覧のキャッシュ | :shared:model、:shared:network、Coroutines、DataStore（KMP版、Preferences） |
 
 ### 決めたこと
 
@@ -135,8 +135,8 @@ KMP側には「画面を知らないもの」だけを置きます。ドメイ�
 - **楽観的更新はRepositoryに置く**: TaskRepository が StateFlow\<TaskSnapshot>（リストと未整列のタスク）を唯一の状態として持ち、操作時に先に書き換え、BFFが失敗したら戻し、成功したら再取得します。ViewModel は購読して、表示方式に合わせて並べ分けた結果を受け取るだけになり、jvm のテストで挙動を確かめられます
 - **削除は数秒保留してから呼ぶ**: 削除すると Repository が一覧からすぐ外し、取り消しの猶予（数秒）が過ぎてから BFF を呼びます。猶予中に取り消せば何も送りません。操作履歴には今まで通り残します
 - **起動時はキャッシュを先に出す**: 前回取得した一覧を保存しておき、起動直後はそれを表示してから取得し直して上書きします
-- **Repositoryは中断関数とFlowで公開**: 一回きりの操作は suspend fun が Result\<T> を返し、一覧は Flow で流します。AppError を sealed にしておき、ViewModel は when で網羅的に扱えます
-- **トークンは共通側で持たない**: 共通側は AuthTokenProvider（トークンを返す・401時に更新を頼む）だけを知り、実体の保管はAndroid側が実装します
+- **Repositoryは中断関数とFlowで公開**: 一回きりの操作は suspend fun が Result\<T> を返し、一覧は Flow で流します。失敗は AppException が運ぶ AppError（sealed）で、ViewModel は when で網羅的に扱えます
+- **トークンは共通側で持たない**: 共通側は AuthTokenProvider（読む・保存する・消す）だけを知り、実体の保管はAndroid側が実装します。401 のときの更新（A2）と、同時に1回だけにする順番の管理は共通側が行います
 - **HTTPエンジンは注入**: commonMain は ktor-client-core だけに依存し、OkHttp エンジンは Android 側で渡します。iOS を足すときは Darwin エンジンを渡すだけです
 - **設定と履歴はDataStoreに保存**: 表示設定、フィルターセット、前回の表示方式とタブ、通知の時刻、操作履歴を、Web の localStorage と近い JSON 形式で保存します。最初は端末ごとの保存で、BFF の保存先が決まったら同期に切り替えます。DataStore のファイルパスは生成関数の引数で受け取ります
 
@@ -174,6 +174,48 @@ flowchart LR
 - **リストの絞り込み**: 渡したリストのタスクだけを並べます。フィルターセットを使うときは、絞ったリストを渡します
 - **件数は数だけ**: 「99+」や0件のときに何も出さない扱い、色は画面側で決めます
 
+### BFF との通信の決まり
+
+BFF との通信は :shared:network の BffApi にまとめ、呼び出し側には「成功した結果」か AppException（中身は AppError）だけが届きます。
+
+```mermaid
+sequenceDiagram
+  participant R1 as 要求1
+  participant R2 as 要求2
+  participant N as BffApi
+  participant S as AuthTokenProvider<br/>（Android 側の保存先）
+  participant B as BFF
+  R1->>N: getSnapshot
+  R2->>N: updateTask
+  N->>B: 2つとも古い accessToken で送る
+  B-->>N: 2つとも 401 UNAUTHENTICATED
+  Note over N: 更新は1つずつ。要求2は待つ
+  N->>B: A2（refreshToken）
+  B-->>N: 新しい組
+  N->>S: save
+  Note over N: 要求2は、保存済みのトークンが<br/>送ったものと違うので A2 を呼ばない
+  N->>B: 2つとも新しい accessToken で1回だけやり直す
+  B-->>N: 200
+  N-->>R1: 結果
+  N-->>R2: 結果
+```
+
+| 場面 | 動き | 端末のトークン |
+| --- | --- | --- |
+| 401 UNAUTHENTICATED | A2 で更新し、元の要求を1回だけやり直す | 新しい組に替える |
+| やり直しても 401 UNAUTHENTICATED | AppError.Unauthenticated。もう更新しない | 残す |
+| A2 が SESSION\_EXPIRED か REAUTH\_REQUIRED | 待っていた要求もすべて失敗させる | 消す（サインイン画面へ） |
+| A2 の応答が届かない | AppError.Network。次の要求でもう一度更新する | 残す |
+| 更新の途中で画面を閉じた | 更新は最後まで続ける。途中でやめると、BFF だけが新しい refreshToken を知っている状態になる | 新しい組に替える |
+| T1〜T6 が REAUTH\_REQUIRED | AppError.ReauthRequired。更新では直らないので A2 は呼ばない | 残す |
+
+- **DTO とモデル**: DTO は契約の形のまま公開し、モデルへの変換関数（toModel）を並べて置きます。画面で使わない etag、webViewLink、リストの updatedAt はモデルに入れません
+- **変えない項目と消す項目**: PATCH の項目は FieldChange（Keep か To）で表します。Keep はキーごと省き、To(null) は null を送ります
+- **エラー**: 判断に使うのは code だけです。JSON でない 5xx は Unavailable、それ以外の契約にない応答は Unexpected にします
+- **自動の再送はしない**: やり直すのは 401 の1回だけです（D8）。RATE\_LIMITED の待ち時間は AppError に載せて返します
+- **トークンを外に出さない**: トークンと認可コードは SecretString に入れ、文字列にしても \*\*\* になります。応答を読めなかったときの例外には、応答の中身が入る元の例外を付けません
+- **時間切れ**: 接続10秒、要求全体30秒。T1 は BFF が Google の全ページを取り終えるまで待つため、長めにしています
+
 ### 置かないもの
 
 - ViewModel、Hilt のモジュール、Compose の型
@@ -190,7 +232,7 @@ Android側は、画面の状態（ViewModel）、Compose の UI、Hilt での組
 1. Play services の AuthorizationClient で、tasks を含むスコープと requestOfflineAccess（BFFのWebクライアントID）を指定して認可し、serverAuthCode を受け取る
 2. serverAuthCode を BFF の POST /api/v1/auth/google に送る。BFF が Google と交換して refresh\_token を保管し、アプリ用の accessToken と refreshToken を返す（D2）
 3. アプリは accessToken と refreshToken を DataStore に、Tink の AEAD（鍵は Android Keystore）で暗号化して保存する。EncryptedSharedPreferences は非推奨のため使わない
-4. 共通側の AuthTokenProvider をこの保存先で実装し、401 を受けたらセッションを更新、更新できなければサインイン画面へ戻す
+4. 共通側の AuthTokenProvider をこの保存先で実装する。401 を受けたときの更新は共通側が行い、更新できずに clear が呼ばれたらサインイン画面へ戻す
 
 Google の access\_token と refresh\_token は端末に置きません。Web のログインはこれまで通り BFF の OAuth リダイレクトで行い、セッションは Cookie です。
 
@@ -224,7 +266,7 @@ Google の access\_token と refresh\_token は端末に置きません。Web �
 
 ### Hilt
 
-- SingletonComponent に HttpClient（OkHttp エンジン）、BffApi、各 Repository、DataStore、AuthTokenProvider を提供する
+- SingletonComponent に OkHttp エンジン、BffApi（1つだけ作って使い回す）、各 Repository、DataStore、AuthTokenProvider を提供する
 - ViewModel は @HiltViewModel と hiltViewModel() で受け取る
 - テストでは @TestInstallIn で BffApi を Ktor の MockEngine 版に差し替える
 
@@ -329,7 +371,6 @@ shared 側の各モジュールに共通の group（com.argama147.todo.shared）
 
 | 足すもの | 足す作業 |
 | --- | --- |
-| ktor-client-auth | M3（BFF との通信） |
 | Turbine、DataStore（または Room） | M4（Repository） |
 | Hilt、KSP、Compose BOM、lifecycle、Navigation、Play services auth、ktor-client-okhttp | I2-android（アプリの骨組み） |
 
