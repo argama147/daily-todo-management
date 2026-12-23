@@ -2,7 +2,7 @@
 
 Android アプリが使う Model 層です。画面を知らないもの（モデル、並べ分け、BFF との通信、Repository）だけを置きます。設計の正は [../docs/design.md](../docs/design.md) です。
 
-今は `:model` にタスクのモデルと並べ分け（M2）、`:network` に BFF との通信（M3）があります。`:data` は骨組みの段階で、中身は M4（[../docs/implementation-prep.md](../docs/implementation-prep.md)）で作ります。
+今は `:model` にタスクのモデルと並べ分け（M2）、`:network` に BFF との通信（M3）、`:data` に一覧の保存と更新（M4）があります。
 
 ## 中の作り
 
@@ -10,7 +10,7 @@ Android アプリが使う Model 層です。画面を知らないもの（モ�
 flowchart LR
   app["mobile/android<br/>（これから作る）"]
   subgraph shared["mobile/shared"]
-    data[":data<br/>Repository（M4）"]
+    data[":data<br/>一覧の保存と更新（M4）"]
     network[":network<br/>BFF との通信（M3）"]
     model[":model<br/>モデル・並べ分け（M2）"]
   end
@@ -87,6 +87,32 @@ api.updateTask(listId, taskId, UpdateTaskRequest(due = FieldChange.To(null)))   
 | `AppException.error` | 失敗の理由（`AppError`）。`isRetryable` で、そのままやり直せるかが分かる |
 
 `api/fixtures/` に JSON 例を足すと、`FixtureContractTest` がそのまま照合の対象にします。
+
+## 一覧の保存と更新の使い方
+
+`TaskRepository`（`:data`）を、アプリの中で1つだけ作ります。操作はすぐ `snapshot` に反映され、失敗したら元に戻ります。決まりは [design.md の「一覧の保存と更新の決まり」](../docs/design.md#一覧の保存と更新の決まり)にあります。
+
+```kotlin
+val repository = TaskRepository(
+    api = api,
+    cacheFilePath = File(context.noBackupFilesDir, "tasks.preferences_pb").path,
+    scope = applicationScope,                                       // Dispatchers.IO と SupervisorJob
+)
+
+repository.snapshot.collect { snapshot -> … }                       // 最初は前回の一覧。null はまだ何もない
+repository.refresh()
+
+repository.editTask(taskId, TaskEdit.Completion(true)).onFailure { … }   // もう元に戻っている。知らせるだけ
+```
+
+| 使うもの | 中身 |
+| --- | --- |
+| `TaskSnapshot.tasks` / `lists` | `TaskCategorizer` にそのまま渡す |
+| `TaskSnapshot.savingTaskIds` | 応答を待っているタスク |
+| `TaskSnapshot.undoableDeletes` | 取り消せる削除。ここにある間だけ「元に戻す」を出し、押されたら `undoDelete` を呼ぶ |
+| `sendPendingDeletes` → `BffApi.signOut` → `clear` | サインアウトの順番。`clear` はサインインの直前にも必ず呼ぶ |
+
+`:network` は公開していないので、`BffApi` を作るモジュール（`:core:di`）は `:network` にも依存させます。
 
 ## CI
 
