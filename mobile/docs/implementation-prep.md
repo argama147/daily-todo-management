@@ -6,7 +6,7 @@
 
 ## 作業の流れ
 
-BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）は終わりました。今は BFF の中身（B1〜B5）と共通ビルドの残りの中身（M4）を並行で進め、Android アプリの骨組みはドメインとパッケージ名が決まりしだい始めます。
+BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）は終わりました。今は BFF の中身（B1〜B5）を進め、Android アプリの骨組みはドメインとパッケージ名が決まりしだい始めます。
 
 ```mermaid
 flowchart LR
@@ -19,7 +19,7 @@ flowchart LR
   I5s["I5-shared<br/>共通ビルドのCI<br/>済み"]
   M2["M2 並べ分け<br/>済み"]
   M3["M3 BFFとの通信<br/>済み"]
-  M4["M4 Repository"]
+  M4["M4 一覧の保存と更新<br/>済み"]
   B["B1〜B5<br/>BFFの中身"]
   dom["ドメインと<br/>パッケージ名（R2）"]
   I2a["I2-android<br/>アプリの骨組み"]
@@ -44,8 +44,8 @@ flowchart LR
   classDef claude stroke:#3b82f6,stroke-width:3px
   classDef you stroke:#d97706,stroke-width:3px
   classDef wait stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
-  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3 fin
-  class M4,B claude
+  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3,M4 fin
+  class B claude
   class dom,H1w,H you
   class I2a,I3,I4,I5,chk wait
 ```
@@ -74,7 +74,7 @@ flowchart LR
 | M1 | 共通ビルドの骨組み | I2-shared と同じ | I2-shared と同じ | spec, mobile |
 | M2 | 並べ分け | TaskCategorizer、リスト別の手動順、件数 | 区分の共通テストケースが通る | spec, mobile |
 | M3 | BFF との通信 | DTO、BffApi、エラーの変換 | 共通の JSON 例を読んで書き戻すと同じになる | spec, mobile |
-| M4 | Repository | 楽観的更新と戻し、削除の保留、キャッシュの先出し | Turbine のテストで動きが通る | spec, mobile |
+| M4 | Repository（TaskRepository） | 楽観的更新と戻し、削除の保留、キャッシュの先出し | Turbine のテストで動きが通る | spec, mobile |
 
 ## 作業一覧
 
@@ -117,7 +117,7 @@ Google Play Console の登録と署名鍵は、テスト〜リリースのフェ
 - [ ] H3 の必須チェックが設定されている（H1・H2 は実装フェーズで使う直前まででよい）
 - [ ] 実装フェーズで最初に作る仕様Issueの候補（画面1つ、または API 1〜2本の大きさ）が並んでいる
 
-このフェーズで扱わないもの: 機能の実装、署名とストア、Web版の web/ への移動と Cloudflare への移行、端末のキャッシュの保存方式（DataStore か Room か。実装フェーズで決める）。
+このフェーズで扱わないもの: 機能の実装、署名とストア、Web版の web/ への移動と Cloudflare への移行。端末のキャッシュの保存方式は、2026-12-23 に DataStore（一覧を JSON で丸ごと）に決まりました（N6）。
 
 ## 決めること
 

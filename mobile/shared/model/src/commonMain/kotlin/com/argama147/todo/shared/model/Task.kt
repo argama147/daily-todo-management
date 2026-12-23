@@ -1,9 +1,14 @@
 package com.argama147.todo.shared.model
 
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 
-/** 1件のタスク。項目の意味は api/openapi.yaml の Task と同じ。 */
+/**
+ * 1件のタスク。項目の意味は api/openapi.yaml の Task と同じ。
+ * [Serializable] は端末のキャッシュ用（:data）。BFF とのやりとりには :network の DTO を使う。
+ */
+@Serializable
 data class Task(
     val id: TaskId,
     val listId: TaskListId,
@@ -20,12 +25,14 @@ data class Task(
     val updatedAt: Instant,
 )
 
+@Serializable
 enum class TaskStatus {
     NEEDS_ACTION,
     COMPLETED,
 }
 
 /** Google Tasks のタスクリスト。 */
+@Serializable
 data class TaskList(
     val id: TaskListId,
     /** 空のこともある。「(無題のリスト)」は画面側で出す。 */

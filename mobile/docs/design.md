@@ -124,7 +124,7 @@ KMP側には「画面を知らないもの」だけを置きます。ドメイ�
 
 | モジュール | 置くもの | 主な依存 |
 | --- | --- | --- |
-| :shared:model | Task、TaskList、TaskId などの値クラス、TaskStatus、DueCategory（期限切れ・本日・明日・明後日・一週間・一週間より先などの期限別の区分）、ViewMode（期限別・リスト別）、AppSettings、TaskFilterSet、NotificationSettings、TaskHistoryItem と TaskOperation（sealed）、AppError（sealed）。純粋関数として、期限別の並べ分け（TaskCategorizer、今日の日付と端末のタイムゾーンを引数で受ける）、リスト別の並べ（手動順）、フィルターセットの適用、区分ごとの件数、通知の対象と内容の計算、Undo可否と逆操作の計算 | kotlinx-datetime、kotlinx-serialization（設定のJSON化だけ） |
+| :shared:model | Task、TaskList、TaskId などの値クラス、TaskStatus、DueCategory（期限切れ・本日・明日・明後日・一週間・一週間より先などの期限別の区分）、ViewMode（期限別・リスト別）、AppSettings、TaskFilterSet、NotificationSettings、TaskHistoryItem と TaskOperation（sealed）、AppError（sealed）。純粋関数として、期限別の並べ分け（TaskCategorizer、今日の日付と端末のタイムゾーンを引数で受ける）、リスト別の並べ（手動順）、フィルターセットの適用、区分ごとの件数、通知の対象と内容の計算、Undo可否と逆操作の計算 | kotlinx-datetime、kotlinx-serialization（端末に保存する設定と一覧のJSON化だけ） |
 | :shared:network | BFF契約のDTO（@Serializable）、BffApi インタフェースと Ktor 実装（リストと未整列タスクの取得、追加・更新・削除・tasks.move による移動・並べ替え）、AuthTokenProvider インタフェース、accessToken の付与と更新、HTTPエラーから AppError への変換、DTOからモデルへの変換関数 | Ktor client core（エンジンは呼び出し側から渡す）、ContentNegotiation、Auth（Bearer） |
 | :shared:data | TaskRepository、TaskListRepository、SettingsRepository、HistoryRepository のインタフェースと実装（モデルへの変換は :shared:network の関数を呼ぶ）、楽観的更新とロールバック、削除の保留と取り消し、前回取得した一覧のキャッシュ | :shared:model、:shared:network、Coroutines、DataStore（KMP版、Preferences） |
 
@@ -133,8 +133,8 @@ KMP側には「画面を知らないもの」だけを置きます。ドメイ�
 - **並べ分けは共通側が正**: BFF はリストと未整列のタスクを返し、期限別・リスト別の並べ分け、タブの件数、通知の区分決めはすべて :shared:model の同じ関数で行います。Web 版は当面 BFF が分類した JSON を使い続けるので、BFF にはモバイル用の未整列の取得を足します
 - **区分は端末のタイムゾーンで決める**: TaskCategorizer は今日の日付とタイムゾーンを引数で受け、Android 側が端末の値を渡します。期限は日付だけなので、Google の due（UTC 午前0時）は日付として読みます
 - **楽観的更新はRepositoryに置く**: TaskRepository が StateFlow\<TaskSnapshot>（リストと未整列のタスク）を唯一の状態として持ち、操作時に先に書き換え、BFFが失敗したら戻し、成功したら再取得します。ViewModel は購読して、表示方式に合わせて並べ分けた結果を受け取るだけになり、jvm のテストで挙動を確かめられます
-- **削除は数秒保留してから呼ぶ**: 削除すると Repository が一覧からすぐ外し、取り消しの猶予（数秒）が過ぎてから BFF を呼びます。猶予中に取り消せば何も送りません。操作履歴には今まで通り残します
-- **起動時はキャッシュを先に出す**: 前回取得した一覧を保存しておき、起動直後はそれを表示してから取得し直して上書きします
+- **削除は数秒保留してから呼ぶ**: 削除すると Repository が一覧からすぐ外し、取り消しの猶予（5秒）が過ぎてから BFF を呼びます。猶予中に取り消せば何も送りません。操作履歴には今まで通り残します
+- **起動時はキャッシュを先に出す**: 前回取得した一覧を JSON で丸ごと DataStore に保存しておき（N6）、起動直後はそれを表示してから取得し直して上書きします
 - **Repositoryは中断関数とFlowで公開**: 一回きりの操作は suspend fun が Result\<T> を返し、一覧は Flow で流します。失敗は AppException が運ぶ AppError（sealed）で、ViewModel は when で網羅的に扱えます
 - **トークンは共通側で持たない**: 共通側は AuthTokenProvider（読む・保存する・消す）だけを知り、実体の保管はAndroid側が実装します。401 のときの更新（A2）と、同時に1回だけにする順番の管理は共通側が行います
 - **HTTPエンジンは注入**: commonMain は ktor-client-core だけに依存し、OkHttp エンジンは Android 側で渡します。iOS を足すときは Darwin エンジンを渡すだけです
@@ -215,6 +215,69 @@ sequenceDiagram
 - **自動の再送はしない**: やり直すのは 401 の1回だけです（D8）。RATE\_LIMITED の待ち時間は AppError に載せて返します
 - **トークンを外に出さない**: トークンと認可コードは SecretString に入れ、文字列にしても \*\*\* になります。応答を読めなかったときの例外には、応答の中身が入る元の例外を付けません
 - **時間切れ**: 接続10秒、要求全体30秒。T1 は BFF が Google の全ページを取り終えるまで待つため、長めにしています
+
+### 一覧の保存と更新の決まり
+
+一覧の状態は :shared:data の TaskRepository が1つだけ持ちます。取得した一覧は書き換えず、その後にした操作を重ねて見せます。失敗した操作は重ねるのをやめるだけで元に戻り、同時にしたほかの操作には影響しません。
+
+```mermaid
+flowchart LR
+  bff["BFF"] -- "T1 で取得" --> fetched["取得した一覧"]
+  cache[("DataStore<br/>前回の一覧（JSON）")] -- "起動時" --> fetched
+  ops["端末でした操作<br/>（した順）"]
+  view["snapshot<br/>いま見せる一覧"]
+  fetched --> view
+  ops -- "重ねる" --> view
+  ops -- "失敗・取り消し" --> drop["外すだけで戻る"]
+  ops -- "成功" --> again["取り直した一覧に入ったら外す"]
+```
+
+削除だけは、取り消せる5秒を待ってから送ります。
+
+```mermaid
+stateDiagram-v2
+  state "取り消せる（5秒）" as undoable
+  state "送信中" as sending
+  [*] --> undoable: 削除。一覧からすぐ外す
+  undoable --> [*]: 取り消し。何も送らず元に戻す
+  undoable --> sending: 5秒たった、サインアウトの前、次の起動
+  sending --> [*]: 204。取り直す
+  sending --> [*]: 失敗。一覧に戻す
+```
+
+| 場面 | 動き |
+| --- | --- |
+| 起動した | 前回の一覧を出す。保留中だった削除があれば、一覧に出さずにすぐ送る |
+| 取得に失敗した | 今の一覧のまま、失敗を返す。やり直すかは画面で選ぶ（D6） |
+| 取得中にまた頼まれた | 取得は同時に1本だけ。途中で頼まれた分は、終わった後の1回にまとめる（W11） |
+| 操作が成功した | BFF が返した中身に替え、後ろで取り直す |
+| 操作が失敗した | その操作だけを戻す。通ったか分からない失敗（圏外、5xx）と 404 では、取り直して実際の結果に合わせる |
+| 同じタスクを続けて操作した | 見た目はすぐ変わる。送るのは前の結果を待ってから、した順に。移動どうしも同じ。ほかのタスクは同時に送る |
+| 追加の応答を待っている | 仮の ID で先頭に出し、届いたら本物に替える。待つ間にした変更は、本物の ID で送る |
+| 画面を閉じた | 始めた操作は最後まで続ける |
+| サブタスクのある親を削除・移動した | サブタスクも一緒に動かして見せる。実際の結果は取り直して合わせる（Google の説明に書かれていない） |
+
+サインアウトでは、別のアカウントに前の一覧が見えないように、次の順で呼びます。clear は端末の一覧を消し、済んでいない操作と取得を止めます。
+
+```mermaid
+sequenceDiagram
+  participant A as アプリ
+  participant R as TaskRepository
+  participant B as BffApi
+  A->>R: sendPendingDeletes
+  R->>B: 保留中の削除を送る
+  A->>B: signOut（A3）
+  A->>R: clear
+  Note over A: サインイン画面
+  A->>R: clear（サインインの直前にも必ず）
+  A->>B: signIn（A1）
+```
+
+- **サインインの直前にも消す**: セッション切れや、サインアウトの途中でアプリが終わったときは、前の一覧が残っていることがあるためです
+- **消せなかったら進まない**: clear が例外を投げたら、サインインへ進みません
+- **保存するもの**: BFF が受け付けた操作までの一覧と、まだ届いていない削除だけです。応答待ちの追加や変更は残しません（オフライン編集は初版ではしない）
+- **保存場所**: Android ではバックアップの対象外のフォルダ（noBackupFilesDir）に置き、一覧が別の端末に復元されないようにします
+- **まだ作っていない Repository**: 設定と履歴は、入れる中身（フィルターセット、逆操作）の型と一緒に作ります。TaskListRepository は T2 を使う「共有から追加」の画面と一緒に作ります。それまで、リストは snapshot にあるものを使います
 
 ### 置かないもの
 
@@ -364,6 +427,8 @@ shared 側の各モジュールに共通の group（com.argama147.todo.shared）
 | kotlinx-serialization | 1.13.0 | 最新の安定版 |
 | kotlinx-datetime | 0.9.1 | 最新の安定版。Instant は kotlin.time.Instant を使う |
 | Ktor | 3.6.3 | 最新の安定版 |
+| DataStore | 1.3.0 | 最新の安定版。KMP の jvm と Android で使える |
+| Turbine | 1.2.1 | 最新の安定版。テストだけ |
 
 対応表は Kotlin 公式の [Compatibility guide for Kotlin Multiplatform](https://kotlinlang.org/docs/multiplatform/multiplatform-compatibility-guide.html) です。Kotlin・Gradle・AGP は1つだけ上げず、この表の範囲で一緒に上げます。
 
@@ -371,7 +436,6 @@ shared 側の各モジュールに共通の group（com.argama147.todo.shared）
 
 | 足すもの | 足す作業 |
 | --- | --- |
-| Turbine、DataStore（または Room） | M4（Repository） |
 | Hilt、KSP、Compose BOM、lifecycle、Navigation、Play services auth、ktor-client-okhttp | I2-android（アプリの骨組み） |
 
 ### 依存方向
@@ -428,10 +492,10 @@ flowchart TD
 | 並べ分けの場所 | 共通側（KMP）が正。BFF はリストと未整列のタスクを返す（Q11） | 期限別・リスト別・タブの件数・通知が同じ関数で決まり、jvm のテストで確かめられる。表示方式を足しても BFF は変わらない | Web 版は当面 BFF の分類を使うので、TypeScript と Kotlin に期限別の分類が2つある。区分の定義を変えるときは両方のテストを直す |
 | 区分を決めるタイムゾーン | 端末のタイムゾーン（Q2） | 旅行先でも端末の今日で並ぶ | BFF の分類（Web 用）とずれないよう、Web 側もタイムゾーンを渡せるようにする |
 | 楽観的更新の場所 | 共通側の Repository | ViewModel が薄くなり、ロジックを jvm で速くテストできる | Repository が状態を持つので、シングルトンとしての寿命管理に注意がいる |
-| 削除の取り消し | 数秒保留してから BFF を呼ぶ（Q8） | 取り消しで Google 側に何も起きず、ID も変わらない | 保留中にアプリが終了すると削除されないことがある。終了時に送るか、次回起動時に送るかを実装で決める |
+| 削除の取り消し | 数秒保留してから BFF を呼ぶ（Q8） | 取り消しで Google 側に何も起きず、ID も変わらない | 保留中にアプリが終了すると、次に起動するまで送られない。端末に残しておき、起動したらすぐ送る |
 | リスト移動 | tasks.move の destinationTasklist（Q9） | タスク ID が変わらず、履歴と Undo が素直になる | Web 版の移動も合わせて直す |
 | UiState の形 | sealed interface | when で漏れなく分岐できる、いつものMVVMの書き方 | 画面が複雑になると Content が大きくなる。必要ならタブ単位で分ける |
-| 端末内の保存 | DataStore（KMP版）に JSON | 設定・履歴・前回の一覧を同じ仕組みで保存できる | 項目単位の更新や検索はできない。キャッシュが大きくなったら Room（KMP版）を別に検討 |
+| 端末内の保存 | DataStore（KMP版）に JSON | 設定・履歴・前回の一覧を同じ仕組みで保存できる | 項目単位の更新や検索はできない。キャッシュが大きくなったら Room（KMP版）を別に検討。替えても一覧は BFF から取り直せる |
 | トークンの扱い | Google トークンは BFF のみ、端末はアプリ用セッション | 端末から Google の refresh\_token が漏れない。Web と同じ方針 | BFF にトークンの保管と暗号化が要る。D1 に暗号化して置き、鍵は Workers の秘密の値に分ける（R4、N4） |
 | HTTP クライアント | Ktor（エンジンは注入） | KMP 標準で、iOS では Darwin に差し替えるだけ | Retrofit ほど Android の資料は多くない |
 | DI | 共通側は素のコンストラクタ、Hilt は Android 側だけ | 共通側が DI に縛られず、iOS でもそのまま使える | Hilt の @Provides を手で書く量が増える |
@@ -446,7 +510,7 @@ flowchart TD
 - [ ] **BFF の実装**: 決定。中身は下の表「BFF の作り方」。作りの説明は [bff/README.md](../../bff/README.md) にある
 - [ ] **100件を超えるタスク**: 決定。BFF が nextPageToken を追って全ページをまとめて返す。1リスト1,000件で打ち切り、打ち切ったら truncated の印を付ける（D4）
 - [ ] **Google の審査**: tasks は機密スコープなので、テストユーザー100人を超えて公開するには OAuth 同意画面の審査が要る。商用スタートの時期と合わせて確認する
-- [ ] **オフライン対応**: 最初の版は前回の一覧を表示するキャッシュを持つ（Q7）。キャッシュの保存方式（DataStore の JSON か Room の KMP 版か）と、通信できない間の操作を受け付けて後で送るかは未決
+- [ ] **オフライン対応**: 最初の版は前回の一覧を表示するキャッシュを持つ（Q7）。保存方式は DataStore の JSON に決定（N6、2026-12-23）。通信できない間の操作を受け付けて後で送るかは未決
 
 ### BFF の作り方
 
