@@ -1,34 +1,14 @@
-import type { Context, Handler } from "hono";
+import type { Handler } from "hono";
 import type { AppEnv } from "../app";
 import type { Clock } from "../clock";
 import { ApiError } from "../errors";
 import type { components } from "../generated/openapi";
 import { reauthRequired, refreshStoredTokens, saveAccountStatement } from "../google/accounts";
 import { exchangeAuthCode, parseIdToken, TASKS_SCOPE } from "../google/oauth";
+import { invalidArgument, readBody, requiredString } from "../request-body";
 import { createSession, deleteSession, refreshSession } from "./sessions";
 
 type Schemas = components["schemas"];
-
-const invalidArgument = (message: string, field: string | null) =>
-  new ApiError(400, "INVALID_ARGUMENT", message, { field });
-
-/** ボディを JSON のオブジェクトとして読む。契約にない項目があれば 400。 */
-async function readBody(c: Context<AppEnv>, keys: readonly string[]): Promise<Record<string, unknown>> {
-  const body: unknown = await c.req.json().catch(() => undefined);
-  if (body === null || typeof body !== "object" || Array.isArray(body)) {
-    throw invalidArgument("body must be a JSON object", null);
-  }
-  const unknownKey = Object.keys(body).find((key) => !keys.includes(key));
-  if (unknownKey !== undefined) throw invalidArgument("unknown property", unknownKey);
-  return body as Record<string, unknown>;
-}
-
-function requiredString(body: Record<string, unknown>, key: string): string {
-  const value = body[key];
-  if (value === undefined) throw invalidArgument(`${key} is required`, key);
-  if (typeof value !== "string" || value === "") throw invalidArgument(`${key} must be a non-empty string`, key);
-  return value;
-}
 
 /** A1 POST /api/v1/auth/google */
 export const authGoogle =

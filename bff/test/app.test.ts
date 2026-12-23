@@ -16,6 +16,8 @@ const IMPLEMENTED: ReadonlySet<OperationId> = new Set<OperationId>([
   "authSignout",
   "getSnapshot",
   "listTaskLists",
+  "createTask",
+  "updateTask",
 ]);
 
 /** BFF のコードが自分では返さない例。形が契約に合うことは fixtures.test.ts で確かめている。 */
@@ -43,7 +45,7 @@ const GOOGLE: Readonly<Record<string, () => Response>> = {
   "authGoogle/403-SCOPE_MISSING.json": () => googleTokens({ scope: "openid email profile" }),
 };
 
-/** T1・T2 の例で、Google Tasks API のどこが失敗するか。書いていない例は、例の応答と同じ中身を Google が持っている。 */
+/** T1〜T4 の例で、Google Tasks API のどこが失敗するか。書いていない例は、例の応答と同じ中身を Google が持っている。 */
 const TASKS_API_FAILURES: Readonly<Record<string, () => void>> = {
   "getSnapshot/401-REAUTH_REQUIRED.json": () =>
     void mockTasksApi({
@@ -56,28 +58,57 @@ const TASKS_API_FAILURES: Readonly<Record<string, () => void>> = {
       lists: ["A", "B", "C"].map((id) => rawList(id)),
       intercept: ({ target }) => (target === "B" ? tasksError(500, "backendError") : undefined),
     }),
+  "createTask/429-RATE_LIMITED.json": () =>
+    void mockTasksApi({ lists: [], intercept: () => tasksError(429, "rateLimitExceeded") }),
   "common/403-SCOPE_MISSING.json": () =>
     void mockTasksApi({ lists: [], intercept: () => tasksError(403, "insufficientPermissions") }),
 };
 
+const toRawTask = (t: components["schemas"]["Task"]) =>
+  rawTask(t.id, {
+    etag: t.etag,
+    title: t.title,
+    notes: t.notes ?? undefined,
+    status: t.status,
+    due: t.due === null ? undefined : `${t.due}T00:00:00.000Z`,
+    completed: t.completedAt ?? undefined,
+    hidden: t.status === "completed" ? true : undefined,
+    parent: t.parentId ?? undefined,
+    position: t.position,
+    updated: t.updatedAt,
+  });
+
+/** 書き込みの例の、書き込む前の Google を作る。変える項目には、例と違う値を入れておく。 */
+function mockTasksApiBefore({ request, response }: Fixture) {
+  const { task } = response.body as Partial<components["schemas"]["TaskResponse"]>;
+  // 404 の例には、例の ID と違うリストとタスクだけを置く
+  if (task === undefined) return void mockTasksApi({ lists: [rawList("MTIzNDU2Nzg5")] });
+  const { id, etag, updated, position, completed } = toRawTask(task);
+  const old: Record<string, unknown> = {
+    title: "変える前",
+    notes: "変える前",
+    due: "2026-01-01T00:00:00.000Z",
+    status: task.status === "completed" ? "needsAction" : "completed",
+  };
+  const changed = Object.fromEntries(Object.keys(request.body as object).map((key) => [key, old[key]]));
+  const before = {
+    ...toRawTask(task),
+    ...changed,
+    etag: '"before"',
+    updated: "2026-01-01T00:00:00.000Z",
+    completed: changed.status === "completed" ? "2026-01-01T00:00:00.000Z" : undefined,
+  };
+  mockTasksApi({
+    lists: [rawList(task.listId)],
+    tasks: { [task.listId]: request.method === "PATCH" ? [before] : [] },
+    assigned: { id, etag, updated, position, completed },
+  });
+}
+
 /** 例の応答と同じ中身を持つ Google を作る。 */
 function mockTasksApiFrom(body: unknown) {
   const { lists = [], tasks = [], truncated = false } = (body ?? {}) as Partial<components["schemas"]["Snapshot"]>;
-  const raw = tasks.map((t) => ({
-    listId: t.listId,
-    task: rawTask(t.id, {
-      etag: t.etag,
-      title: t.title,
-      notes: t.notes ?? undefined,
-      status: t.status,
-      due: t.due === null ? undefined : `${t.due}T00:00:00.000Z`,
-      completed: t.completedAt ?? undefined,
-      hidden: t.status === "completed" ? true : undefined,
-      parent: t.parentId ?? undefined,
-      position: t.position,
-      updated: t.updatedAt,
-    }),
-  }));
+  const raw = tasks.map((t) => ({ listId: t.listId, task: toRawTask(t) }));
   // 打ち切りの例は tasks を1件しか載せていないので、残りの1,000件を足す
   const extra = truncated ? Array.from({ length: 1000 }, (_, i) => rawTask(`extra-${i}`)) : [];
   mockTasksApi({
@@ -203,10 +234,13 @@ describe("api/fixtures の例と BFF の応答", () => {
       }
       const state = SEEDS[path] ?? "valid";
       if (state !== "none") await seed(state);
-      if (operationId === "getSnapshot" || operationId === "listTaskLists") {
+      const reads = operationId === "getSnapshot" || operationId === "listTaskLists";
+      const writes = operationId === "createTask" || operationId === "updateTask";
+      if (reads || writes) {
         await saveGoogleAccount(Date.now());
         vi.spyOn(console, "error").mockImplementation(() => {});
-        (TASKS_API_FAILURES[path] ?? (() => mockTasksApiFrom(fixture.response.body)))();
+        const mock = writes ? () => mockTasksApiBefore(fixture) : () => mockTasksApiFrom(fixture.response.body);
+        (TASKS_API_FAILURES[path] ?? mock)();
       }
     });
 

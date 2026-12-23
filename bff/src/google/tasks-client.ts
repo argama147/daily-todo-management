@@ -22,6 +22,15 @@ const SCOPE_REASONS = ["insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIE
 
 type Query = Readonly<Record<string, string>>;
 
+type Call = {
+  readonly method: "GET" | "POST" | "PATCH";
+  readonly path: string;
+  readonly query?: Query;
+  readonly body?: Readonly<Record<string, unknown>>;
+  /** 書き込みだけが渡す。Google の 404 を NOT_FOUND にするときの message */
+  readonly notFound?: string;
+};
+
 /**
  * Google Tasks API の呼び出し。端末からの要求1つごとに作り、使い回さない。
  *
@@ -41,18 +50,34 @@ export class GoogleTasksClient {
     private readonly now: Clock,
   ) {}
 
-  async get(path: string, query: Query): Promise<Record<string, unknown>> {
-    const url = new URL(path, BASE_URL);
-    url.search = new URLSearchParams(query).toString();
+  get(path: string, query: Query): Promise<Record<string, unknown>> {
+    return this.request({ method: "GET", path, query });
+  }
 
-    let res = await this.send(url, await this.accessToken());
-    if (res.status === 401) res = await this.send(url, await this.renewAccessToken());
+  /**
+   * 追加と変更。リストかタスクがなければ、notFound を message にした 404 にする。
+   *
+   * 時間切れや 5xx のときは、Google の側では済んでいるかもしれないので、ここではやり直さない（追加が2件になる、D8）。
+   * 401 は Google が中身を見る前に断った応答なので、取り直してもう一度送っても2件にはならない。
+   */
+  write(
+    method: "POST" | "PATCH",
+    path: string,
+    body: Readonly<Record<string, unknown>>,
+    { notFound }: { notFound: string },
+  ): Promise<Record<string, unknown>> {
+    return this.request({ method, path, body, notFound });
+  }
+
+  private async request(call: Call): Promise<Record<string, unknown>> {
+    let res = await this.send(call, await this.accessToken());
+    if (res.status === 401) res = await this.send(call, await this.renewAccessToken());
 
     if (res.status === 200) {
       if (res.body === null) throw new ApiError(502, "UPSTREAM_ERROR", "google tasks response is malformed");
       return res.body;
     }
-    throw this.toError(res);
+    throw this.toError(call, res);
   }
 
   private accessToken(): Promise<string> {
@@ -64,11 +89,19 @@ export class GoogleTasksClient {
     return (this.token = this.renewed);
   }
 
-  private async send(url: URL, accessToken: string) {
+  private async send({ method, path, query, body }: Call, accessToken: string) {
+    const url = new URL(path, BASE_URL);
+    url.search = new URLSearchParams(query).toString();
     this.calls++;
     try {
       const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+        method,
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+          ...(body && { "Content-Type": "application/json" }),
+        },
+        body: body === undefined ? null : JSON.stringify(body),
         signal: AbortSignal.any([this.deadline, AbortSignal.timeout(CALL_TIMEOUT_MS)]),
       });
       return {
@@ -78,6 +111,7 @@ export class GoogleTasksClient {
       };
     } catch (err) {
       console.error("google tasks api is unreachable", {
+        method,
         error: err instanceof Error ? err.name : "unknown",
         calls: this.calls,
       });
@@ -85,15 +119,23 @@ export class GoogleTasksClient {
     }
   }
 
-  private toError({ status, retryAfter, body }: Awaited<ReturnType<GoogleTasksClient["send"]>>): Error {
+  private toError(
+    { method, notFound }: Call,
+    { status, retryAfter, body }: Awaited<ReturnType<GoogleTasksClient["send"]>>,
+  ): Error {
     const reasons = errorReasons(body);
-    console.error("google tasks api returned an error", { status, reasons, calls: this.calls });
+    console.error("google tasks api returned an error", { method, status, reasons, calls: this.calls });
     const has = (candidates: readonly string[]) => candidates.some((reason) => reasons.includes(reason));
 
     if (status === 429 || (status === 403 && has(RATE_LIMIT_REASONS))) return rateLimited(retryAfter);
     if (status === 403 && has(SCOPE_REASONS)) return new ApiError(403, "SCOPE_MISSING", "tasks scope is missing");
+    if (status === 404 && notFound !== undefined) return new ApiError(404, "NOT_FOUND", notFound);
+    // 書き込みの 400・422 は、BFF の確認を通った値を Google が受け付けなかったとき。何も変わっていない
+    if (method !== "GET" && (status === 400 || status === 422)) {
+      return new ApiError(400, "INVALID_ARGUMENT", "google tasks api rejected the task");
+    }
     // 401 は、取り直したばかりの access_token も断られたとき。許可の取り消しなら取り直しの段階で分かるので、
-    // ここに来るのは Google の側の異常。404 は、一覧を取った直後にリストが消えたとき
+    // ここに来るのは Google の側の異常。読み取りの 404 は、一覧を取った直後にリストが消えたとき
     if (status === 401 || status === 404 || status >= 500) {
       return new ApiError(502, "UPSTREAM_ERROR", "google tasks api failed");
     }
