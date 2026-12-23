@@ -3,12 +3,25 @@
 // 実装フェーズでルートを作ったら、その operationId を IMPLEMENTED に足す。
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { components } from "../src/generated/openapi";
 import type { OperationId } from "../src/routes";
 import { findOperation, type Fixture, fixtures, validate, validateResponse } from "./contract";
 import { clearDb, markReauthRequired, resetDb, seedSession } from "./db";
 import { googleError, googleTokens, mockGoogle } from "./google";
+import { mockTasksApi, rawList, rawTask, saveGoogleAccount, tasksError } from "./google-tasks";
 
-const IMPLEMENTED: ReadonlySet<OperationId> = new Set<OperationId>(["authGoogle", "authRefresh", "authSignout"]);
+const IMPLEMENTED: ReadonlySet<OperationId> = new Set<OperationId>([
+  "authGoogle",
+  "authRefresh",
+  "authSignout",
+  "getSnapshot",
+  "listTaskLists",
+]);
+
+/** BFF のコードが自分では返さない例。形が契約に合うことは fixtures.test.ts で確かめている。 */
+const NOT_PRODUCED: ReadonlySet<string> = new Set([
+  "listTaskLists/503-UNAVAILABLE.json", // BFF が止まっているときの応答
+]);
 
 const ORIGIN = "https://bff.test";
 
@@ -29,6 +42,51 @@ const GOOGLE: Readonly<Record<string, () => Response>> = {
   "authGoogle/401-REAUTH_REQUIRED.json": () => googleTokens({ refresh_token: undefined }),
   "authGoogle/403-SCOPE_MISSING.json": () => googleTokens({ scope: "openid email profile" }),
 };
+
+/** T1・T2 の例で、Google Tasks API のどこが失敗するか。書いていない例は、例の応答と同じ中身を Google が持っている。 */
+const TASKS_API_FAILURES: Readonly<Record<string, () => void>> = {
+  "getSnapshot/401-REAUTH_REQUIRED.json": () =>
+    void mockTasksApi({
+      lists: [],
+      intercept: () => tasksError(401, "authError"),
+      token: () => googleError(400, "invalid_grant"),
+    }),
+  "getSnapshot/502-UPSTREAM_ERROR.json": () =>
+    void mockTasksApi({
+      lists: ["A", "B", "C"].map((id) => rawList(id)),
+      intercept: ({ target }) => (target === "B" ? tasksError(500, "backendError") : undefined),
+    }),
+  "common/403-SCOPE_MISSING.json": () =>
+    void mockTasksApi({ lists: [], intercept: () => tasksError(403, "insufficientPermissions") }),
+};
+
+/** 例の応答と同じ中身を持つ Google を作る。 */
+function mockTasksApiFrom(body: unknown) {
+  const { lists = [], tasks = [], truncated = false } = (body ?? {}) as Partial<components["schemas"]["Snapshot"]>;
+  const raw = tasks.map((t) => ({
+    listId: t.listId,
+    task: rawTask(t.id, {
+      etag: t.etag,
+      title: t.title,
+      notes: t.notes ?? undefined,
+      status: t.status,
+      due: t.due === null ? undefined : `${t.due}T00:00:00.000Z`,
+      completed: t.completedAt ?? undefined,
+      hidden: t.status === "completed" ? true : undefined,
+      parent: t.parentId ?? undefined,
+      position: t.position,
+      updated: t.updatedAt,
+    }),
+  }));
+  // 打ち切りの例は tasks を1件しか載せていないので、残りの1,000件を足す
+  const extra = truncated ? Array.from({ length: 1000 }, (_, i) => rawTask(`extra-${i}`)) : [];
+  mockTasksApi({
+    lists: lists.map((l) => rawList(l.id, { title: l.title, updated: l.updatedAt })),
+    tasks: Object.fromEntries(
+      lists.map((l) => [l.id, [...raw.filter((r) => r.listId === l.id).map((r) => r.task), ...extra]]),
+    ),
+  });
+}
 
 beforeEach(resetDb);
 afterEach(() => vi.restoreAllMocks());
@@ -75,6 +133,17 @@ function withTokens(actual: unknown, example: unknown): unknown {
   if (actual === null || typeof actual !== "object" || !("accessToken" in actual)) return actual;
   const { accessToken, accessTokenExpiresAt, refreshToken } = example as Record<string, unknown>;
   return { ...actual, accessToken, accessTokenExpiresAt, refreshToken };
+}
+
+/** T1 の時刻は毎回変わり、tasks の順番に意味はないので、比べる前に例にそろえる。 */
+function withSnapshot(actual: unknown, example: unknown): unknown {
+  if (actual === null || typeof actual !== "object" || !("fetchedAt" in actual)) return actual;
+  const { tasks, ...rest } = actual as components["schemas"]["Snapshot"];
+  const { tasks: expected, fetchedAt } = example as components["schemas"]["Snapshot"];
+  const order = new Map(expected.map((t, i) => [t.id, i]));
+  if (rest.truncated) expect(tasks).toHaveLength(1000);
+  const listed = rest.truncated ? tasks.filter((t) => order.has(t.id)) : tasks;
+  return { ...rest, fetchedAt, tasks: listed.toSorted((a, b) => (order.get(a.id) ?? -1) - (order.get(b.id) ?? -1)) };
 }
 
 function expectErrorShape(res: Awaited<ReturnType<typeof send>>, code: string) {
@@ -134,14 +203,24 @@ describe("api/fixtures の例と BFF の応答", () => {
       }
       const state = SEEDS[path] ?? "valid";
       if (state !== "none") await seed(state);
+      if (operationId === "getSnapshot" || operationId === "listTaskLists") {
+        await saveGoogleAccount(Date.now());
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        (TASKS_API_FAILURES[path] ?? (() => mockTasksApiFrom(fixture.response.body)))();
+      }
     });
+
+    if (NOT_PRODUCED.has(path)) {
+      it.todo("BFF のコードは自分では返さない");
+      return;
+    }
 
     if (isUpgrade || IMPLEMENTED.has(operationId)) {
       it("例と同じ応答を返す", async () => {
         const res = await send(toRequest(fixture));
         expect(res.status).toBe(fixture.response.status);
         expect(validateResponse(findOperation(operationId), res)).toEqual([]);
-        expect(withTokens(res.body, fixture.response.body)).toEqual(
+        expect(withSnapshot(withTokens(res.body, fixture.response.body), fixture.response.body)).toEqual(
           withRequestId(fixture.response.body, res.headers["x-request-id"] ?? ""),
         );
       });

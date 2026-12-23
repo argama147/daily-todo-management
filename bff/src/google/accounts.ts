@@ -126,7 +126,7 @@ export async function refreshStoredTokens(env: Env, userId: string, now: number)
 }
 
 /**
- * T1〜T6 が Google Tasks API を呼ぶときの access_token を返す（B3 から使う）。
+ * T1〜T6 が Google Tasks API を呼ぶときの access_token を返す（呼ぶのは tasks-client.ts）。
  *
  * 期限の60秒前までは保存したものを使い、過ぎたら取り直す。Tasks API が 401 を返したときは
  * forceRefresh で取り直すと、許可の取り消しかどうかが分かる。
