@@ -83,8 +83,8 @@ api-contract.md の9本のエンドポイントと14のエラーコードに、�
 
 | エンドポイント | 成功 | エラー |
 | --- | --- | --- |
-| A1 authGoogle | 200 | 400 INVALID\_ARGUMENT、401 AUTH\_CODE\_INVALID、403 SCOPE\_MISSING |
-| A2 authRefresh | 200 | 401 SESSION\_EXPIRED |
+| A1 authGoogle | 200 | 400 INVALID\_ARGUMENT、401 AUTH\_CODE\_INVALID、401 REAUTH\_REQUIRED、403 SCOPE\_MISSING |
+| A2 authRefresh | 200 | 401 SESSION\_EXPIRED、401 REAUTH\_REQUIRED |
 | A3 authSignout | 204 | 401 UNAUTHENTICATED |
 | T1 getSnapshot | 200（完了あり、completedMin なし、打ち切り） | 400 INVALID\_ARGUMENT、401 REAUTH\_REQUIRED、502 UPSTREAM\_ERROR、426 UPGRADE\_REQUIRED（common） |
 | T2 listTaskLists | 200 | 503 UNAVAILABLE、403 SCOPE\_MISSING（common） |
