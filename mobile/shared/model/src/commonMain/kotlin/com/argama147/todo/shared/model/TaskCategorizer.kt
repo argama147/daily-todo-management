@@ -61,31 +61,48 @@ object TaskCategorizer {
         }
     }
 
-    /** リスト別に分ける。タスクのないリストも含めて返す。 */
-    fun groupByList(lists: List<TaskList>, tasks: List<Task>): List<ListGroup> {
+    /**
+     * リスト別に分ける。タスクのないリストも含めて返す。
+     *
+     * @param sortOrders リストごとに選んだ並び順。ここにないリストは手動順
+     */
+    fun groupByList(
+        lists: List<TaskList>,
+        tasks: List<Task>,
+        sortOrders: Map<TaskListId, ListSortOrder> = emptyMap(),
+    ): List<ListGroup> {
         val tasksByList = tasks.groupBy { it.listId }
         return lists.map { list ->
+            val sortOrder = sortOrders[list.id] ?: ListSortOrder.MANUAL
             val (completed, active) = manualOrder(tasksByList[list.id].orEmpty())
                 .partition { it.task.status == TaskStatus.COMPLETED }
             ListGroup(
                 list = list,
-                activeTasks = active,
+                sortOrder = sortOrder,
+                activeTasks = when (sortOrder) {
+                    ListSortOrder.MANUAL -> active
+                    // 完了した親を外してから組み直す。残ったサブタスクは、親ではなく自分の期限で並ぶ
+                    ListSortOrder.DUE_DATE -> treeOrder(active.map { it.task }, DueDateOrder)
+                },
                 completedTasks = completed.map { it.task }.sortedByDescending { it.completedAt },
             )
         }
     }
 
+    /** 1つのリストのタスクを手動順に並べる。 */
+    private fun manualOrder(tasksInList: List<Task>): List<ListedTask> = treeOrder(tasksInList, ManualOrder)
+
     /**
-     * 1つのリストのタスクを手動順に並べる。サブタスクは親のすぐ下に続く。
+     * 同じ階層のタスクを [siblingOrder] で並べる。サブタスクは親のすぐ下に続く。
      * 完了した親は未完了の側に出ないので、その下のタスクは字下げを1つ浅くする。
      */
-    private fun manualOrder(tasksInList: List<Task>): List<ListedTask> {
+    private fun treeOrder(tasksInList: List<Task>, siblingOrder: Comparator<Task>): List<ListedTask> {
         val ids = tasksInList.mapTo(HashSet()) { it.id }
         // 親が手元にないサブタスク（親が何日も前に完了したときなど）は、消えないように一番上の階層に出す
         val childrenOf = tasksInList.groupBy { task -> task.parentId?.takeIf { it in ids } }
         return buildList {
             fun addChildren(parentId: TaskId?, depth: Int) {
-                for (task in childrenOf[parentId].orEmpty().sortedWith(SiblingOrder)) {
+                for (task in childrenOf[parentId].orEmpty().sortedWith(siblingOrder)) {
                     add(ListedTask(task, depth))
                     addChildren(task.id, if (task.status == TaskStatus.COMPLETED) depth else depth + 1)
                 }
@@ -98,6 +115,9 @@ object TaskCategorizer {
      * position は同じ親の中でしか比べられないので、親が手元にないサブタスクは最後に回す。
      * 同じ position のときは ID で決め、取得のたびに順番が変わらないようにする。
      */
-    private val SiblingOrder: Comparator<Task> =
+    private val ManualOrder: Comparator<Task> =
         compareBy({ it.parentId != null }, { it.position }, { it.id.value })
+
+    /** 期限なしは最後。同じ期限のものは、渡した順（手動順）のまま残る（sortedWith は安定ソート） */
+    private val DueDateOrder: Comparator<Task> = compareBy(nullsLast()) { it.due }
 }

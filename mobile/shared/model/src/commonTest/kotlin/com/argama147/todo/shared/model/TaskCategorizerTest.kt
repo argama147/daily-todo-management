@@ -155,6 +155,69 @@ class TaskCategorizerTest {
         assertEquals(1, group.count)
     }
 
+    /** 期限順を選んだリストだけが期限の昇順になる。期限なしは最後、同じ期限なら手動順 */
+    @Test
+    fun groupByList_sortsOnlyChosenListsByDueDate() {
+        val tasks = listOf(
+            task("no-due", field, position = "0"),
+            task("late", field, due = LocalDate(2027, 1, 5), position = "1"),
+            task("same-second", field, due = LocalDate(2026, 12, 20), position = "3"),
+            task("same-first", field, due = LocalDate(2026, 12, 20), position = "2"),
+            task("expired", field, due = LocalDate(2026, 12, 1), position = "4"),
+            task("milk", shopping, due = LocalDate(2026, 12, 30), position = "0"),
+            task("bread", shopping, due = LocalDate(2026, 12, 18), position = "1"),
+        )
+
+        val (fieldGroup, shoppingGroup) = TaskCategorizer.groupByList(
+            listOf(field, shopping),
+            tasks,
+            sortOrders = mapOf(field.id to ListSortOrder.DUE_DATE),
+        )
+
+        assertEquals(ListSortOrder.DUE_DATE, fieldGroup.sortOrder)
+        assertEquals(
+            listOf("expired", "same-first", "same-second", "late", "no-due"),
+            fieldGroup.activeTasks.map { it.task.id.value },
+        )
+        assertEquals(ListSortOrder.MANUAL, shoppingGroup.sortOrder)
+        assertEquals(listOf("milk", "bread"), shoppingGroup.activeTasks.map { it.task.id.value })
+    }
+
+    /** 期限順でもサブタスクは親の下に置き、その中で期限の順にする。親の場所は親の期限で決まる */
+    @Test
+    fun groupByList_keepsSubtasksUnderParentInDueDateOrder() {
+        val tasks = listOf(
+            task("parent", field, due = LocalDate(2026, 12, 25), position = "0"),
+            task("child-late", field, due = LocalDate(2026, 12, 24), position = "0", parent = "parent"),
+            task("child-early", field, due = LocalDate(2026, 12, 18), position = "1", parent = "parent"),
+            task("next", field, due = LocalDate(2026, 12, 20), position = "1"),
+        )
+
+        assertEquals(
+            listOf("next" to 0, "parent" to 0, "child-early" to 1, "child-late" to 1),
+            activeOf(tasks, ListSortOrder.DUE_DATE),
+        )
+    }
+
+    /** 期限順では、親が完了したり手元になかったりするサブタスクも、自分の期限で並ぶ */
+    @Test
+    fun groupByList_sortsSubtasksWithoutActiveParentByOwnDueDate() {
+        val tasks = listOf(
+            task(
+                "done", field, due = LocalDate(2026, 12, 18), position = "0",
+                completedAt = Instant.parse("2026-12-17T01:00:00Z"),
+            ),
+            task("child-of-done", field, due = LocalDate(2026, 12, 22), position = "0", parent = "done"),
+            task("orphan", field, due = LocalDate(2026, 12, 21), position = "0", parent = "not-fetched"),
+            task("top", field, due = LocalDate(2026, 12, 21), position = "9"),
+        )
+
+        assertEquals(
+            listOf("top" to 0, "orphan" to 0, "child-of-done" to 0),
+            activeOf(tasks, ListSortOrder.DUE_DATE),
+        )
+    }
+
     private fun groupByDue(lists: List<TaskList>, tasks: List<Task>): List<DueGroup> =
         TaskCategorizer.groupByDue(lists, tasks, today, tokyo)
 
@@ -162,8 +225,11 @@ class TaskCategorizerTest {
         first { it.category == category }.tasks.map { it.id.value }
 
     /** field の未完了のタスクを「ID と字下げの深さ」で返す */
-    private fun activeOf(tasks: List<Task>): List<Pair<String, Int>> =
-        TaskCategorizer.groupByList(listOf(field), tasks).single()
+    private fun activeOf(
+        tasks: List<Task>,
+        sortOrder: ListSortOrder = ListSortOrder.MANUAL,
+    ): List<Pair<String, Int>> =
+        TaskCategorizer.groupByList(listOf(field), tasks, mapOf(field.id to sortOrder)).single()
             .activeTasks.map { it.task.id.value to it.depth }
 
     private fun task(

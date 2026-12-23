@@ -2,7 +2,7 @@
 
 Android アプリが使う Model 層です。画面を知らないもの（モデル、並べ分け、BFF との通信、Repository）だけを置きます。設計の正は [../docs/design.md](../docs/design.md) です。
 
-今は `:model` にタスクのモデルと並べ分け（M2）、`:network` に BFF との通信（M3）、`:data` に一覧の保存と更新（M4）があります。
+今は `:model` にタスクのモデルと並べ分け（M2）、フィルターセットと通知の計算（M5）、`:network` に BFF との通信（M3）、`:data` に一覧の保存と更新（M4）があります。
 
 ## 中の作り
 
@@ -12,7 +12,7 @@ flowchart LR
   subgraph shared["mobile/shared"]
     data[":data<br/>一覧の保存と更新（M4）"]
     network[":network<br/>BFF との通信（M3）"]
-    model[":model<br/>モデル・並べ分け（M2）"]
+    model[":model<br/>モデル・並べ分け（M2）<br/>フィルターセット・通知の計算（M5）"]
   end
   logic["mobile/build-logic<br/>todo.kmp.library"]
   catalog["mobile/gradle/<br/>libs.versions.toml"]
@@ -53,15 +53,37 @@ cd mobile/shared
 val timeZone = TimeZoneContext.System.currentTimeZone()
 val today = Clock.System.todayIn(timeZone)
 
-val dueGroups = TaskCategorizer.groupByDue(lists, tasks, today, timeZone)   // 期限別の9区分
-val listGroups = TaskCategorizer.groupByList(lists, tasks)                  // リスト別
+val shownLists = filterSets.selected.filter(lists)                           // 選択中のフィルターセットで絞る
+
+val dueGroups = TaskCategorizer.groupByDue(shownLists, tasks, today, timeZone)   // 期限別の9区分
+val listGroups = TaskCategorizer.groupByList(shownLists, tasks, sortOrders)      // リスト別。sortOrders はリストごとの並び順
 ```
 
 | 使うもの | 中身 |
 | --- | --- |
 | `DueGroup.category` / `tasks` / `count` | 区分、並べたタスク、タブの件数 |
+| `ListGroup.sortOrder` | 手動順か期限順。長押しでの並べ替えは手動順のときだけ |
 | `ListGroup.activeTasks` | 未完了のタスク。`ListedTask.depth` が字下げの深さ |
 | `ListGroup.completedTasks` / `count` | 完了したタスク、タブの件数（未完了だけ） |
+
+## フィルターセットと通知の使い方
+
+決まりは [design.md の「フィルターセットと通知の決まり」](../docs/design.md#フィルターセットと通知の決まり)にあります。
+
+```kotlin
+val home = TaskFilterSet.create("家", lists)                       // 今あるリストはすべてオン
+    .withLists(listOf(workListId), included = false)
+val filterSets = TaskFilterSets().add(home).select(home.id)        // 最初は ALL だけ
+
+// 毎日の通知。1件が1つの通知チャンネルに当たる
+DueNotifications.of(lists, tasks, filterSets.selected, today, timeZone).forEach { … }
+```
+
+| 使うもの | 中身 |
+| --- | --- |
+| `TaskFilterSets` | すべてのセットと選択中のもの。変えると新しい値が返るので、それを端末に保存する |
+| `TaskFilterSet.isValidName` | 名前の入力欄の確認に使う。合わない名前を `create`・`renamed` に渡すと例外になる |
+| `DueNotification` | 区分、件数、先頭5件のタイトル、タップで開くタブ |
 
 ## BFF との通信の使い方
 

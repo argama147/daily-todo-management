@@ -13,7 +13,7 @@
 | [docs/api-contract.md](docs/api-contract.md) | BFF の API 契約（/api/v1）。D1〜D13 の決定 |
 | [docs/process.md](docs/process.md) | 作業工程（7フェーズ、Issue・ブランチ・PR の運用、CI、テスト方針）。P1〜P13 の決定 |
 | [../api/README.md](../api/README.md) | API 契約の正（`api/openapi.yaml`）と、要求・応答の JSON 例、区分の共通テストケース |
-| [docs/implementation-prep.md](docs/implementation-prep.md) | 実装準備フェーズの工程（作業 I0〜I8、先に始める B1〜B5・M1〜M4、本人の準備 H1〜H3、順番と完了条件）。R1〜R6 の決定 |
+| [docs/implementation-prep.md](docs/implementation-prep.md) | 実装準備フェーズの工程（作業 I0〜I8、先に始める B1〜B5・M1〜M5、本人の準備 H1〜H3、順番と完了条件）。R1〜R6 の決定 |
 | [shared/README.md](shared/README.md) | 共通ビルドの中の作りとビルドの仕方 |
 
 文書と食い違う実装をしない。仕様や契約を変える必要が出たら、PR の中で決めずに作業を止め、仕様Issueと文書に戻して本人に聞く。
