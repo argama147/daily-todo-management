@@ -1,6 +1,7 @@
 package com.argama147.todo.shared.data
 
 import com.argama147.todo.shared.model.Task
+import com.argama147.todo.shared.model.TaskEdit
 import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskList
 import com.argama147.todo.shared.model.TaskListId
@@ -74,20 +75,6 @@ data class TaskSnapshot(
     /** 取り消せる削除。後から消したものが最後。「元に戻す」は、ここにある間だけ出す */
     val undoableDeletes: List<Task>,
 )
-
-/** 1項目の変更（Q19）。ほかの項目は変えない。 */
-sealed interface TaskEdit {
-    data class Title(val title: String) : TaskEdit
-
-    /** null でメモを消す */
-    data class Notes(val notes: String?) : TaskEdit
-
-    /** null で期限なし */
-    data class Due(val due: LocalDate?) : TaskEdit
-
-    /** 完了か、完了の取消 */
-    data class Completion(val completed: Boolean) : TaskEdit
-}
 
 enum class DeleteOutcome {
     DELETED,
