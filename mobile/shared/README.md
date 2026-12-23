@@ -66,3 +66,4 @@ flowchart LR
 Android のビルドには Google Maven（dl.google.com）への接続が要ります。つながらない環境では、プラグインを取得できないので jvm のテストも動きません。
 
 ビルドのたびに「android host tests are not enabled」という警告が3つ出ます。共通のテストは jvm だけで実行する設計なので、そのままで問題ありません。
+<!-- 一時 -->
