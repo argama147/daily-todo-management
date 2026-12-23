@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
  * 期限別の区分。並びはタブの順。
  * 境の決まりは api/fixtures/categorize/README.md にあり、Web版の分類とそろえる。
  */
+@Serializable
 enum class DueCategory {
     /** 期限切れ */
     EXPIRED,

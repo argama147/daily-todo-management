@@ -6,7 +6,7 @@
 
 ## 作業の流れ
 
-BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）、残っていた計算（M5）は終わりました。ドメインとパッケージ名が 2026-12-24 までに決まり、Android アプリの骨組み（I2-android）もできました。今は BFF の中身（B1〜B5）と、I3・I4 を進められます。
+BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）、残っていた計算（M5）、設定と操作履歴の保存（M6）は終わりました。ドメインとパッケージ名が 2026-12-24 までに決まり、Android アプリの骨組み（I2-android）もできました。今は BFF の中身（B1〜B5）と、I3・I4 を進められます。
 
 ```mermaid
 flowchart LR
@@ -21,6 +21,7 @@ flowchart LR
   M3["M3 BFFとの通信<br/>済み"]
   M4["M4 一覧の保存と更新<br/>済み"]
   M5["M5 期限順・フィルター・<br/>通知・取り消しの計算<br/>済み"]
+  M6["M6 設定と操作履歴の保存<br/>済み"]
   B["B1〜B5<br/>BFFの中身"]
   dom["ドメインと<br/>パッケージ名（R2）<br/>決定"]
   I2a["I2-android<br/>アプリの骨組み<br/>済み"]
@@ -35,17 +36,17 @@ flowchart LR
   I1 --> I6 --> I7
   I6 --> B --> chk
   H1w --> chk
-  I2s --> I5s --> M2 --> M3 --> M4 --> M5
+  I2s --> I5s --> M2 --> M3 --> M4 --> M5 --> M6
   I2s --> I2a
   dom --> I2a
   I2a --> I3 & I4 --> I5 --> done
   I5s --> I5
-  M5 & chk & H & I7 & I8 --> done
+  M6 & chk & H & I7 & I8 --> done
   classDef fin stroke:#16a34a,stroke-width:2px
   classDef claude stroke:#3b82f6,stroke-width:3px
   classDef you stroke:#d97706,stroke-width:3px
   classDef wait stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
-  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3,M4,M5,dom,I2a fin
+  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3,M4,M5,M6,dom,I2a fin
   class B,I3,I4 claude
   class H1w,H you
   class I5,chk wait
@@ -78,8 +79,9 @@ flowchart LR
 | M4 | Repository（TaskRepository） | 楽観的更新と戻し、削除の保留、キャッシュの先出し | Turbine のテストで動きが通る | spec, mobile |
 | M5-1 | 期限順・フィルターセット・通知の計算 | リストごとの期限順、フィルターセットの型と適用、区分ごとの通知の中身 | 決まりがテストで通る | spec, mobile |
 | M5-2 | 操作履歴と取り消しの計算 | 履歴の型（最新20件）、取り消せるかと逆操作の計算 | 決まりがテストで通る | spec, mobile |
+| M6 | 設定と操作履歴の Repository | 設定の保存、操作を履歴に残すこと、履歴からの取り消し | テストで動きが通る | spec, mobile |
 
-M5 は、design.md で `:model` に置くと決めたのに M1〜M4 に入っていなかった計算です。2026-12-23 に足しました。これがそろったので、設定と操作履歴の Repository を作れます。
+M5 は、design.md で `:model` に置くと決めたのに M1〜M4 に入っていなかった計算です。2026-12-23 に足しました。M6 は、M5 で型がそろった設定と操作履歴を、端末に保存する作業です。
 
 ## 作業一覧
 
