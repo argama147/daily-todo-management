@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose の画面が出るまでの下地。配色は core:designsystem の TodoTheme が持つ -->
+    <style name="Theme.TodayTodo" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
