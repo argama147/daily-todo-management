@@ -1,31 +1,55 @@
+# Issue・PR のコメントに @claude と書くと、GitHub Actions 上で Claude Code が動く。
+# 動くのは argama147 が書いたときだけ（下の if）。アクション自体も、書き込み権限のある人かを確かめる。
+# 必要なシークレット: CLAUDE_CODE_OAUTH_TOKEN（手元で claude setup-token を実行して作る）
+# 書き方は argama147/OthelloJosekiMasterImpl の claude.yml（動作確認済み）に合わせた。
+# 2026-12-23: @beta から @v1 へ。v1 にない allowed_users は下の if に、custom_instructions は --append-system-prompt に移した。
 name: Claude Code
 
 on:
   issue_comment:
     types: [created]
+  pull_request_review_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
   issues:
     types: [opened]
+
+# 同じ Issue / PR では 1 つずつ順に動かす
+concurrency:
+  group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
 
 jobs:
   claude:
     if: |
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
-      (github.event_name == 'issues' && contains(github.event.issue.body, '@claude'))
+      github.actor == 'argama147' && (
+        (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
+        (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
+        (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude')) ||
+        (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
+      )
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # 書き込み（コメント・push・PR）は Claude GitHub App のトークンで行うので、このジョブの権限は読み取りだけにする
     permissions:
-      contents: write
-      issues: write
-      pull-requests: write
-      id-token: write
+      contents: read
+      pull-requests: read
+      issues: read
+      id-token: write # Claude GitHub App の認証（OIDC）に必要
+      actions: read # CI の結果を読む
     steps:
-      - uses: actions/checkout@v4
-      - uses: anthropics/claude-code-action@beta
+      # checkout は v5 にとどめる。v6 以降だと push が読み取りだけのトークンで行われて 403 になる
+      # （argama147/OthelloJosekiMasterImpl の Issue #6 で確かめた）
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Run Claude Code
+        uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          allowed_users: "argama147"
-          custom_instructions: |
-            必ず日本語で回答・コメント・PRの作成を行ってください。
-            PR本文は以下の形式に従ってください：
-            - タイトル: 日本語で簡潔に
-            - 本文: 実装内容・変更ファイル・テスト手順を日本語で記載
-            - 関連Issueは必ず `Closes #xxx` 形式で記載してください
+          additional_permissions: |
+            actions: read
+          claude_args: |
+            --append-system-prompt "必ず日本語で回答・コメント・PRの作成を行ってください。PR本文は .github/PULL_REQUEST_TEMPLATE/impl.md の形に従い、タイトルは日本語で簡潔に、本文に実装内容・変更ファイル・テスト手順を日本語で書いてください。関連Issueは必ず Closes #xxx の形で書いてください。PR は Draft で出し、main へ直接 push せず、マージもしないでください。"
