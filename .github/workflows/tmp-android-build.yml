@@ -81,19 +81,23 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           sm=$ANDROID_HOME/cmdline-tools/latest/bin
-          img=$($sm/sdkmanager --list 2>/dev/null | grep -oE "system-images;android-${{ matrix.api }}(\.0)?;(google_apis|default|google_apis_ps16k);x86_64" | sort -u | head -1)
-          if [ -z "$img" ]; then img="system-images;android-36;google_apis;x86_64"; fi
-          echo "IMG $img"
-          $sm/sdkmanager --install "$img" emulator platform-tools < /dev/null | tail -3
+          if [ ${{ matrix.api }} = 28 ]; then c="28;google_apis 28;google_apis_playstore 29;google_apis 29;default 30;google_apis 30;default"; e=x86_64; else c="37.0;google_apis 37;google_apis 37.0;google_apis_ps16k 36;google_apis"; fi
+          img=""
+          for k in $c; do for abi in x86_64 x86; do
+            i="system-images;android-$k;$abi"; d="$ANDROID_HOME/system-images/android-$(echo $k | tr ';' '/')/$abi"
+            timeout 240 $sm/sdkmanager --install "$i" emulator platform-tools < /dev/null 2>&1 | grep -iE "license|valid" | head -2 || true
+            if [ -d "$d" ]; then img="$i"; break 2; fi
+          done; done
+          echo "IMG $img"; [ -n "$img" ]
           echo no | $sm/avdmanager create avd -n t -k "$img" -d pixel_6 --force
           (cd /tmp && nohup $ANDROID_HOME/emulator/emulator -avd t -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim > /tmp/emu.log 2>&1 &)
           adb=$ANDROID_HOME/platform-tools/adb
           timeout 400 $adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { cat /tmp/emu.log; exit 1; }
           sleep 15
           $adb install app/build/outputs/apk/debug/app-debug.apk
-          mkdir -p /tmp/shots; a=${{ matrix.api }}; p=com.argama147.todaytodo
+          mkdir -p /tmp/shots; a=$($adb shell getprop ro.build.version.sdk | tr -d '\r'); p=com.argama147.todaytodo
           for n in no yes; do
-            if [ $a -ge 29 ]; then $adb shell cmd uimode night $n; else $adb shell settings put secure ui_night_mode $([ $n = yes ] && echo 2 || echo 1); fi
+            $adb shell cmd uimode night $n || true
             $adb shell am force-stop $p; sleep 2
             $adb shell am start -W -n $p/.MainActivity | sed 's/^/START /'
             sleep 5
