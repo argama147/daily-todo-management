@@ -44,7 +44,7 @@
 
 ## CI とテスト
 
-- CI は `mobile/**` が変わる PR と main への push で動く。Web版の CI はこのルールの対象外（P7）。
+- CI は `.github/workflows/mobile.yml`。PR と main への push で、共通ビルドか `api/` が変わったときに `mobile/shared` の `./gradlew build` が動く。Android アプリの分は I5 で足す。Web版の CI はこのルールの対象外（P7）。
 - CI が落ちたら直す。テストを飛ばす、無効にする、閾値を下げるといった方法で通さない。
 - 並べ分けと Repository に新しい分岐を足したら、テストも足す。カバレッジの数値目標は置かない。
 - 署名鍵とストアへのアップロードは扱わない。リリースは Google Play の内部テストから（P10）で、本人が行う。

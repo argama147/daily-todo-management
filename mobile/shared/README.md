@@ -45,6 +45,24 @@ cd mobile/shared
 ./gradlew jvmTest   # テストだけ
 ```
 
+## CI
+
+PR と main への push で、[モバイル CI](../../.github/workflows/mobile.yml) が同じ `./gradlew build` を動かします。
+
+```mermaid
+flowchart LR
+  ev["PR・main への push"] --> ch{"共通ビルド・api/ の<br/>変更があるか"}
+  ch -->|"ある"| b["Gradle Wrapper の確認<br/>→ ./gradlew build"]
+  ch -->|"ない・文書だけ"| skip["飛ばす"]
+  b & skip --> res["モバイル CI 結果"]
+```
+
+テストが落ちたときは、実行結果のページの Artifacts にある `shared-test-reports` に、テストの詳しい結果（HTML）が7日間残ります。
+
+変わっていないテストは、Gradle のビルドキャッシュから前の結果を使います。`api/fixtures/` のようにモジュールの外のファイルを読むテストを足すときは、そのフォルダをテストのタスクの入力（`inputs.dir`）に書きます。書かないと、例だけを変えたときに前の結果が使われ、ずれに気づけません。
+
+## 知っておくこと
+
 Android のビルドには Google Maven（dl.google.com）への接続が要ります。つながらない環境では、プラグインを取得できないので jvm のテストも動きません。
 
 ビルドのたびに「android host tests are not enabled」という警告が3つ出ます。共通のテストは jvm だけで実行する設計なので、そのままで問題ありません。

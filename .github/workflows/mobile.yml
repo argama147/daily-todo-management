@@ -87,7 +87,8 @@ jobs:
             mobile/**/gradle-wrapper.properties
 
       - name: ビルドとテスト
-        run: ./gradlew build --console=plain
+        # --continue: 1つ落ちても残りのモジュールを動かし、落ちたテストを一度に全部見せる
+        run: ./gradlew build --continue --console=plain
 
       - name: 落ちたときのテスト結果を残す
         if: failure()
