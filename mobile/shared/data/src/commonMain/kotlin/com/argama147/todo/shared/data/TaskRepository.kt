@@ -15,9 +15,11 @@ import kotlin.time.Instant
  * 操作は BFF の応答を待たずに [snapshot] へ反映し、失敗したらその操作だけを元に戻す。
  * 呼び出し元の画面が閉じても、始めた操作は最後まで続ける。
  *
+ * BFF が受け付けた操作は [history] に残す。失敗した操作、取り消した削除、並べ替えは残さない。
+ *
  * 失敗した [Result] の例外は、いつも [com.argama147.todo.shared.model.AppException]。
  */
-interface TaskRepository {
+interface TaskRepository : HistoryRepository {
     /** いま見せる一覧。null は、まだ見せるものがない（前回の一覧がなく、取得も済んでいない） */
     val snapshot: StateFlow<TaskSnapshot?>
 
@@ -54,9 +56,9 @@ interface TaskRepository {
     suspend fun sendPendingDeletes()
 
     /**
-     * 端末にある一覧と、済んでいない操作をすべて消す。
+     * 端末にある一覧と操作履歴、済んでいない操作をすべて消す。
      * 別のアカウントに前の一覧を見せないために、サインアウトの後と、サインインの直前に必ず呼ぶ。
-     * 保存した一覧を消せなかったら例外を投げる。そのときはサインインへ進まない。
+     * 保存したものを消せなかったら例外を投げる。そのときはサインインへ進まない。
      */
     suspend fun clear()
 }

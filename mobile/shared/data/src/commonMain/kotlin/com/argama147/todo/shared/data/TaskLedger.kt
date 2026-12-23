@@ -23,7 +23,7 @@ internal data class TaskLedger(
     val changes: List<TaskChange> = emptyList(),
 ) {
     /** BFF が受け付けた操作だけを重ねた一覧 */
-    private val confirmedTasks: List<Task>
+    val confirmedTasks: List<Task>
         get() = changes.filter { it.phase == ChangePhase.APPLIED }
             .fold(fetched?.tasks.orEmpty()) { tasks, change -> tasks.with(change) }
 
