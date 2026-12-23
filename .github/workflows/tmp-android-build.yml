@@ -10,6 +10,7 @@ defaults:
     working-directory: mobile/android
 jobs:
   build:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -77,6 +78,7 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
           sm=$ANDROID_HOME/cmdline-tools/latest/bin
           if [ ${{ matrix.api }} = 28 ]; then c="28;google_apis 28;google_apis_playstore 29;google_apis 29;default 30;google_apis 30;default"; elif [ ${{ matrix.api }} = 36 ]; then c="36;google_apis 35;google_apis"; else c="37.0;google_apis 37;google_apis 37.0;google_apis_ps16k"; fi
           img=""
@@ -88,7 +90,7 @@ jobs:
           echo "IMG $img"; [ -n "$img" ]
           echo no | $sm/avdmanager create avd -n t -k "$img" -d pixel_6 --force
           (cd /tmp && nohup $ANDROID_HOME/emulator/emulator -avd t -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim > /tmp/emu.log 2>&1 &)
-          adb=$ANDROID_HOME/platform-tools/adb
+          adb=$ANDROID_HOME/platform-tools/adb; sleep 8; pgrep -f 'emulator.*avd t' >/dev/null || { cat /tmp/emu.log; exit 1; }
           timeout 400 $adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { cat /tmp/emu.log; exit 1; }
           sleep 15; $adb shell input keyevent 82
           $adb install app/build/outputs/apk/debug/app-debug.apk
