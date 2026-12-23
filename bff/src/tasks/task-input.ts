@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import type { components } from "../generated/openapi";
-import { invalidArgument, type JsonBody, readBody } from "../request-body";
+import { invalidArgument, type JsonBody, readBody, requiredString } from "../request-body";
 
 type Schemas = components["schemas"];
 
@@ -29,6 +29,20 @@ export async function readUpdateTask(c: Context): Promise<GoogleTaskInput> {
   const body = await readBody(c, ["title", "notes", "due", "status"] satisfies (keyof Schemas["UpdateTaskRequest"])[]);
   if (Object.keys(body).length === 0) throw invalidArgument("request body must contain at least one field", null);
   return readFields(body);
+}
+
+/** T5 のボディを読む。どの項目も省略でき、previousId は null か省略なら先頭。 */
+export async function readMoveTask(c: Context): Promise<{ destinationListId?: string; previousId: string | null }> {
+  const body = await readBody(c, ["destinationListId", "previousId"] satisfies (keyof Schemas["MoveTaskRequest"])[]);
+  const { previousId = null } = body;
+  if (previousId !== null && typeof previousId !== "string") {
+    throw invalidArgument("previousId must be a string or null", "previousId");
+  }
+  return {
+    ...(body.destinationListId !== undefined && { destinationListId: requiredString(body, "destinationListId") }),
+    // 契約は空の文字列も受ける。ID ではないので、先頭にする
+    previousId: previousId || null,
+  };
 }
 
 /** ボディにある項目だけを確かめて、Google の形にする。 */

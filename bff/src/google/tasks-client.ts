@@ -23,12 +23,14 @@ const SCOPE_REASONS = ["insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIE
 type Query = Readonly<Record<string, string>>;
 
 type Call = {
-  readonly method: "GET" | "POST" | "PATCH";
+  readonly method: "GET" | "POST" | "PATCH" | "DELETE";
   readonly path: string;
   readonly query?: Query;
   readonly body?: Readonly<Record<string, unknown>>;
-  /** 書き込みだけが渡す。Google の 404 を NOT_FOUND にするときの message */
+  /** Google の 404 を NOT_FOUND にするときの message。なければ 502 にする */
   readonly notFound?: string;
+  /** Google の 400・422 を、端末に 400 で返すときの code。なければ 500 にする */
+  readonly rejected?: "INVALID_ARGUMENT" | "MOVE_NOT_ALLOWED";
 };
 
 /**
@@ -54,6 +56,11 @@ export class GoogleTasksClient {
     return this.request({ method: "GET", path, query });
   }
 
+  /** 1つのタスクを読む。リストかタスクがなければ、notFound を message にした 404 にする。 */
+  getTask(path: string, { notFound }: { notFound: string }): Promise<Record<string, unknown>> {
+    return this.request({ method: "GET", path, notFound, rejected: "INVALID_ARGUMENT" });
+  }
+
   /**
    * 追加と変更。リストかタスクがなければ、notFound を message にした 404 にする。
    *
@@ -66,13 +73,29 @@ export class GoogleTasksClient {
     body: Readonly<Record<string, unknown>>,
     { notFound }: { notFound: string },
   ): Promise<Record<string, unknown>> {
-    return this.request({ method, path, body, notFound });
+    return this.request({ method, path, body, notFound, rejected: "INVALID_ARGUMENT" });
+  }
+
+  /** 移動と並べ替え。Google の移動の制限に当たったら MOVE_NOT_ALLOWED にする。追加・変更と同じく、やり直さない。 */
+  move(path: string, query: Query, { notFound }: { notFound: string }): Promise<Record<string, unknown>> {
+    return this.request({ method: "POST", path, query, notFound, rejected: "MOVE_NOT_ALLOWED" });
+  }
+
+  /** 削除。もう消えているときも、頼まれたとおりになっているので成功にする。 */
+  async delete(path: string): Promise<void> {
+    const call: Call = { method: "DELETE", path };
+    const res = await this.sendAuthorized(call);
+    if (![200, 204, 404, 410].includes(res.status)) throw this.toError(call, res);
+  }
+
+  /** access_token を断られたら（401）、1回だけ取り直して送り直す。 */
+  private async sendAuthorized(call: Call) {
+    const res = await this.send(call, await this.accessToken());
+    return res.status === 401 ? this.send(call, await this.renewAccessToken()) : res;
   }
 
   private async request(call: Call): Promise<Record<string, unknown>> {
-    let res = await this.send(call, await this.accessToken());
-    if (res.status === 401) res = await this.send(call, await this.renewAccessToken());
-
+    const res = await this.sendAuthorized(call);
     if (res.status === 200) {
       if (res.body === null) throw new ApiError(502, "UPSTREAM_ERROR", "google tasks response is malformed");
       return res.body;
@@ -101,7 +124,8 @@ export class GoogleTasksClient {
           Accept: "application/json",
           ...(body && { "Content-Type": "application/json" }),
         },
-        body: body === undefined ? null : JSON.stringify(body),
+        // ボディのない POST にも長さ0のボディを付ける。Content-Length がないと、Google は 411 で断る
+        body: body !== undefined ? JSON.stringify(body) : method === "POST" ? new Uint8Array(0) : null,
         signal: AbortSignal.any([this.deadline, AbortSignal.timeout(CALL_TIMEOUT_MS)]),
       });
       return {
@@ -120,7 +144,7 @@ export class GoogleTasksClient {
   }
 
   private toError(
-    { method, notFound }: Call,
+    { method, notFound, rejected }: Call,
     { status, retryAfter, body }: Awaited<ReturnType<GoogleTasksClient["send"]>>,
   ): Error {
     const reasons = errorReasons(body);
@@ -130,12 +154,12 @@ export class GoogleTasksClient {
     if (status === 429 || (status === 403 && has(RATE_LIMIT_REASONS))) return rateLimited(retryAfter);
     if (status === 403 && has(SCOPE_REASONS)) return new ApiError(403, "SCOPE_MISSING", "tasks scope is missing");
     if (status === 404 && notFound !== undefined) return new ApiError(404, "NOT_FOUND", notFound);
-    // 書き込みの 400・422 は、BFF の確認を通った値を Google が受け付けなかったとき。何も変わっていない
-    if (method !== "GET" && (status === 400 || status === 422)) {
-      return new ApiError(400, "INVALID_ARGUMENT", "google tasks api rejected the task");
+    // BFF の確認を通った値を、Google が受け付けなかったとき。何も変わっていない
+    if (rejected !== undefined && (status === 400 || status === 422)) {
+      return new ApiError(400, rejected, "google tasks api rejected the task");
     }
     // 401 は、取り直したばかりの access_token も断られたとき。許可の取り消しなら取り直しの段階で分かるので、
-    // ここに来るのは Google の側の異常。読み取りの 404 は、一覧を取った直後にリストが消えたとき
+    // ここに来るのは Google の側の異常。一覧の 404 は、リスト一覧を取った直後にリストが消えたとき
     if (status === 401 || status === 404 || status >= 500) {
       return new ApiError(502, "UPSTREAM_ERROR", "google tasks api failed");
     }

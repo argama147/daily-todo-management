@@ -2,15 +2,15 @@
 
 モバイル版（Android、KMP）が使う BFF です。Cloudflare Workers の上で Hono（R3）を動かし、Google の refresh\_token とアプリ用セッションは D1（R4）に置きます。**契約の正は [api/openapi.yaml](../api/openapi.yaml)** で（D13）、決めた経緯は [mobile/docs/api-contract.md](../mobile/docs/api-contract.md) にあります。
 
-デプロイはまだしません（R5）。/api/v1 の9本の進み具合は次のとおりで、まだのルートは未実装の印（501）を返します。
+デプロイはまだしません（R5）。/api/v1 の9本は中身がそろいました。A1 と T1〜T6 は、本物の Google ではまだ確かめていません（H1 の後）。
 
 | ルート | 状態 |
 | --- | --- |
 | Bearer の確認、A2 更新、A3 サインアウト | できた（B1） |
-| A1 Google サインイン、Google のトークンの保管と更新 | できた（B2）。本物の Google ではまだ確かめていない |
-| T1・T2 一覧 | できた（B3）。本物の Google ではまだ確かめていない |
-| T3・T4 追加・変更 | できた（B4）。本物の Google ではまだ確かめていない |
-| T5・T6 移動・削除 | まだ（B5） |
+| A1 Google サインイン、Google のトークンの保管と更新 | できた（B2） |
+| T1・T2 一覧 | できた（B3） |
+| T3・T4 追加・変更 | できた（B4） |
+| T5・T6 移動・削除 | できた（B5） |
 
 ## 中の作り
 
@@ -28,12 +28,10 @@ flowchart LR
   bearer -->|"通す"| handler
   handler --> d1[("D1")]
   handler -->|"A1"| oauth["Google のトークン<br/>エンドポイント"]
-  handler -->|"T1〜T4"| google["Google Tasks API"]
+  handler -->|"T1〜T6"| google["Google Tasks API"]
 ```
 
-T5・T6 は Bearer の確認まで通り、その先は未実装の印（501）です。
-
-エラーはどれも契約の ErrorResponse の形（code、message、field、retryable、requestId）で返します。501 は契約にない一時的な状態なので、形だけを ErrorResponse に合わせ、code は INTERNAL にしています。
+エラーはどれも契約の ErrorResponse の形（code、message、field、retryable、requestId）で返します。
 
 | パス | 中身 |
 | --- | --- |
@@ -48,9 +46,9 @@ T5・T6 は Bearer の確認まで通り、その先は未実装の印（501）�
 | `src/google/accounts.ts` | Google のトークンの保存と更新。`getGoogleAccessToken` が access\_token を渡す |
 | `src/google/tasks-client.ts` | Google Tasks API の呼び出し。401 の取り直し、時間切れ、エラーの変換。T1〜T6 はここを通す |
 | `src/google/http.ts` | Google の応答の読み取りと、回数制限のエラー |
-| `src/tasks/handlers.ts` | T1〜T4 の中身 |
+| `src/tasks/handlers.ts` | T1〜T6 の中身 |
 | `src/tasks/snapshot.ts` | リストとタスクの集め方。ページ送り、1,000件の打ち切り、一部の失敗 |
-| `src/tasks/task-input.ts` | T3・T4 のボディの確認と、Google に送る形への変換 |
+| `src/tasks/task-input.ts` | T3〜T5 のボディの確認と、Google に送る形への変換 |
 | `src/tasks/google-model.ts` | Google のリスト・タスクから契約の形への変換 |
 | `src/request-body.ts` | JSON のボディの読み取りと、契約にない項目の 400 |
 | `src/clock.ts` | 今の時刻の型。テストで時刻を進めるために、外から渡す |
@@ -60,11 +58,12 @@ T5・T6 は Bearer の確認まで通り、その先は未実装の印（501）�
 | `src/middleware/bearer-auth.ts` | Authorization: Bearer の確認（D10） |
 | `src/generated/openapi.d.ts` | openapi.yaml から生成した型。手で直さない |
 | `test/fixtures.test.ts` | api/fixtures/ の JSON 例が openapi.yaml に合うか |
-| `test/app.test.ts` | BFF の応答を JSON 例と比べる。実装したルートは `IMPLEMENTED` に足す |
+| `test/app.test.ts` | BFF の応答を JSON 例と比べる |
 | `test/session.test.ts` | 15分・90日の期限、refreshToken の入れ替わり、60秒の猶予、サインアウト、最後の端末の後片付け |
 | `test/google-signin.test.ts` | A1 の分岐、暗号化、access\_token の更新、許可がなくなったとき |
 | `test/task-lists.test.ts` | T1・T2 のページ送り、打ち切り、一部の失敗、Google のエラーの変換 |
 | `test/task-changes.test.ts` | T3・T4 で Google に送る中身、入力の確認、やり直さないこと、Google のエラーの変換 |
+| `test/task-moves.test.ts` | T5・T6 で Google に送る中身、親の引き継ぎ、取り消し、やり直さないこと、Google のエラーの変換 |
 | `test/google.ts`、`test/google-tasks.ts` | Google（トークンと Tasks API）の代わりに応答を返す道具。本物の Google には接続しない |
 | `test/contract.ts` | openapi.yaml と JSON 例を読んで照合する道具 |
 | `test/setup.ts`、`test/db.ts` | テスト用の D1 にマイグレーションを当て、見本の行を入れる道具 |
@@ -227,6 +226,46 @@ T3 では、null と空のメモは送りません。
 
 出典: [tasks.insert](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/insert)、[tasks.patch](https://developers.google.com/tasks/reference/rest/v1/tasks/patch)、[部分的な変更で null を送ると項目が消えること](https://developers.google.com/tasks/performance)（2026-12-23 に確認）
 
+## 移動と削除（T5・T6）
+
+T5 は、別のリストへの移動と手動順の並べ替えを1本で受けます。Google の tasks.move は、親を渡さないとタスクを一番上の階層へ移します。そこで、先に tasks.get で今の親を見てから動かします。
+
+```mermaid
+flowchart TD
+  body["T5 のボディ"] --> get["tasks.get<br/>今の親と状態を見る"]
+  get -->|"ない・削除済み"| e404["404 NOT_FOUND"]
+  get -->|"完了して非表示で、<br/>previousId がある"| e400["400 MOVE_NOT_ALLOWED"]
+  get -->|"動かせる"| same{"移す先は別のリスト？"}
+  same -->|"いいえ"| reorder["今の親を付けて tasks.move<br/>サブタスクは親から外れない"]
+  same -->|"はい"| other["destinationTasklist を付けて tasks.move<br/>一番上の階層に入る"]
+  reorder & other -->|"200"| ok["200 移動した後のタスク"]
+  reorder & other -->|"404"| e404
+  reorder & other -->|"400・422"| e400
+  del["T6"] --> call["tasks.delete"]
+  call -->|"できた"| e204["204"]
+  call -->|"もうない（404・410）"| e204
+```
+
+回数制限、許可の取り消し・許可なし、5xx と時間切れは T3・T4 と同じです。
+
+| T5 で届いた値 | Google に送る値 |
+| --- | --- |
+| `destinationListId` がない、または今のリストと同じ | `parent` に今の親（親がなければ送らない） |
+| `destinationListId` が別のリスト | `destinationTasklist`。`parent` は送らない |
+| `previousId: "…"` | `previous` |
+| `previousId` がない、null、空の文字列 | 送らない（先頭に入る） |
+
+| 決まり | 理由 |
+| --- | --- |
+| 別のリストへ移すときも、先に tasks.get を呼ぶ | 消えたタスクと消えたリストをログで見分けられ、非表示のタスクの制限も Google に送る前に分かる。増えるのは1回だけ |
+| 完了して非表示のサブタスクの並べ替えは MOVE\_NOT\_ALLOWED | Google では親を持てない。親を付けずに送ると、頼まれていないのに親から外れる |
+| 操作履歴の取り消しは、元のリストの ID と直前のタスクの ID を付けた T5 | 専用の API を作らない。サブタスクは、元の親の下ではなく一番上の階層に戻る（[design.md](../mobile/docs/design.md) の決まり） |
+| 5xx と時間切れでは、移動も削除もやり直さない | T3・T4 とそろえる。アプリが一覧を取り直して、実際の結果に合わせる |
+| 移動の POST に、長さ0のボディを付ける | Content-Length がない POST を Google は 411 で断る（2026-12-23 に見本のトークンで確認） |
+| 削除で Google が 400・422 を返したら 500 | 契約の T6 に 400 がない |
+
+出典: [tasks.move](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/move)、[tasks.delete](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/delete)、[tasks.get](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/get)（2026-12-23 に確認）
+
 ## 使い方
 
 Node は 26（`.node-version`）を使います。
@@ -309,6 +348,5 @@ openapi.yaml を変えたのに型を作り直し忘れると「生成した型�
 
 ## まだしないこと
 
-- T5・T6 の中身: B5
-- 本物の Google でのサインイン・一覧・追加・変更の確認: H1 の Web クライアントができてから。`completedMin` を渡した呼び出しに未完了も混ざるかも見る（どちらでも結果は同じ。混ざるなら、リストごとの2回を1回に減らせる）
+- 本物の Google でのサインイン・一覧・追加・変更・移動・削除の確認: H1 の Web クライアントができてから。移動で ID が変わらないか、サブタスクのある親を移動・削除したときの動き、直前のタスクが消えていたときに返るのが 404 か 400 かも見る。`completedMin` を渡した呼び出しに未完了も混ざるかも見る（どちらでも結果は同じ。混ざるなら、リストごとの2回を1回に減らせる）
 - デプロイ、Cloudflare のアカウントと D1 の作成: H2 と実装フェーズ
