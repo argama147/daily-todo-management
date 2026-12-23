@@ -11,7 +11,7 @@ class IdsTest {
 
         val json = Json.encodeToString(ids)
 
-        assertEquals("""["wrong"]""", json)
+        assertEquals("""["MTIzNDU2Nzg5","QUJDREVG"]""", json)
         assertEquals(ids, Json.decodeFromString(json))
     }
 }
