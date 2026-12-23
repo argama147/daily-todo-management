@@ -4,7 +4,9 @@ import type { Clock } from "../clock";
 import { ApiError } from "../errors";
 import type { components } from "../generated/openapi";
 import { GoogleTasksClient } from "../google/tasks-client";
+import { toTask } from "./google-model";
 import { fetchTaskLists, fetchTasks } from "./snapshot";
+import { readCreateTask, readUpdateTask } from "./task-input";
 
 type Schemas = components["schemas"];
 
@@ -44,4 +46,36 @@ export const listTaskLists =
     const lists = await fetchTaskLists(new GoogleTasksClient(c.env, c.get("session"), now));
     c.header("Cache-Control", "no-store");
     return c.json({ lists } satisfies Schemas["TaskListsResponse"], 200);
+  };
+
+const tasksPath = (listId: string) => `lists/${encodeURIComponent(listId)}/tasks`;
+
+/** T3 POST /api/v1/lists/{listId}/tasks */
+export const createTask =
+  (now: Clock): Handler<AppEnv, "/:listId"> =>
+  async (c) => {
+    const listId = c.req.param("listId");
+    const input = await readCreateTask(c);
+    const client = new GoogleTasksClient(c.env, c.get("session"), now);
+    const created = await client.write("POST", tasksPath(listId), input, { notFound: "task list not found" });
+    const task = toTask(created, listId);
+    if (task === null) throw new ApiError(502, "UPSTREAM_ERROR", "google task is malformed");
+    c.header("Cache-Control", "no-store");
+    return c.json({ task } satisfies Schemas["TaskResponse"], 201);
+  };
+
+/** T4 PATCH /api/v1/lists/{listId}/tasks/{taskId} */
+export const updateTask =
+  (now: Clock): Handler<AppEnv, "/:listId/:taskId"> =>
+  async (c) => {
+    const { listId, taskId } = c.req.param();
+    const input = await readUpdateTask(c);
+    const client = new GoogleTasksClient(c.env, c.get("session"), now);
+    const notFound = "task not found";
+    const path = `${tasksPath(listId)}/${encodeURIComponent(taskId)}`;
+    const task = toTask(await client.write("PATCH", path, input, { notFound }), listId);
+    // 削除済みのタスクを Google が返してきたら、消えたものとして扱う。割り当てタスクは一覧にも出さない（D12）
+    if (task === null) throw new ApiError(404, "NOT_FOUND", notFound);
+    c.header("Cache-Control", "no-store");
+    return c.json({ task } satisfies Schemas["TaskResponse"], 200);
   };

@@ -1,4 +1,4 @@
-// Google Tasks API の代わり。公式の文書にある絞り込みとページ送りだけをまねる。本物の Google には接続しない。
+// Google Tasks API の代わり。公式の文書にある絞り込み、ページ送り、追加、部分的な変更だけをまねる。本物の Google には接続しない。
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vitest";
 import { saveAccountStatement } from "../src/google/accounts";
@@ -46,15 +46,22 @@ export const tasksError = (status: number, reason: string, headers: Record<strin
   );
 
 export type TasksRequest = {
+  method: string;
   /** "lists"（リスト一覧）か、リストのID */
   target: string;
+  /** 1つのタスクを指す要求だけに入る */
+  taskId?: string;
   query: Record<string, string>;
   token: string;
+  /** 書き込みで届いたボディ */
+  body?: unknown;
 };
 
 type FakeOptions = {
   lists: RawList[];
   tasks?: Record<string, RawTask[]>;
+  /** 書き込んだタスクに Google が付ける値（id、etag、updated、completed など） */
+  assigned?: Record<string, unknown>;
   /** 応答を差し替える。undefined を返せば、ふつうに答える */
   intercept?: (request: TasksRequest) => Response | Promise<Response> | undefined;
   /** トークンのエンドポイント */
@@ -85,8 +92,23 @@ function page<T>(items: T[], query: Record<string, string>, defaultSize: number,
   });
 }
 
+/** tasks.insert と tasks.patch。変えた後のタスクを丸ごと返す。 */
+function write(tasks: RawTask[], { method, taskId, body }: TasksRequest, assigned: Record<string, unknown>): Response {
+  const input = body as Record<string, unknown>;
+  const index = tasks.findIndex((task) => task.id === taskId);
+  if (method === "PATCH" && index < 0) return tasksError(404, "notFound");
+  const before = method === "POST" ? rawTask("created", { title: "" }) : tasks[index];
+  const { completed, ...rest } = assigned;
+  const merged = { ...before, ...input, ...rest, ...(input.status === "completed" && { completed }) };
+  // null を送った項目は消える
+  const after = Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== null)) as RawTask;
+  if (method === "POST") tasks.unshift(after);
+  else tasks[index] = after;
+  return Response.json(after);
+}
+
 /** 戻り値の requests に、Tasks API に届いた要求が順に入る。refreshes はトークンを取り直した回数。 */
-export function mockTasksApi({ lists, tasks = {}, intercept, token }: FakeOptions) {
+export function mockTasksApi({ lists, tasks = {}, assigned = {}, intercept, token }: FakeOptions) {
   const seen = { requests: [] as TasksRequest[], refreshes: 0, maxInFlight: 0 };
   let inFlight = 0;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -99,14 +121,21 @@ export function mockTasksApi({ lists, tasks = {}, intercept, token }: FakeOption
       );
     }
     expect(url.origin).toBe("https://tasks.googleapis.com");
-    expect(request.method).toBe("GET");
     const path = url.pathname.replace("/tasks/v1/", "");
-    const listId = /^lists\/([^/]+)\/tasks$/.exec(path)?.[1];
+    const [, listId, taskId] = /^lists\/([^/]+)\/tasks(?:\/([^/]+))?$/.exec(path) ?? [];
     if (listId === undefined) expect(path).toBe("users/@me/lists");
+    // 1つのタスクを指すのは変更だけ。追加はリストを指す
+    expect(["GET", "POST", "PATCH"]).toContain(request.method);
+    expect(taskId !== undefined).toBe(request.method === "PATCH");
+    const writes = request.method !== "GET";
+    if (writes) expect(request.headers.get("Content-Type")).toContain("application/json");
     const entry: TasksRequest = {
+      method: request.method,
       target: listId === undefined ? "lists" : decodeURIComponent(listId),
       query: Object.fromEntries(url.searchParams),
       token: request.headers.get("Authorization")?.replace("Bearer ", "") ?? "",
+      ...(taskId !== undefined && { taskId: decodeURIComponent(taskId) }),
+      ...(writes && { body: await request.json() }),
     };
     seen.requests.push(entry);
 
@@ -119,6 +148,10 @@ export function mockTasksApi({ lists, tasks = {}, intercept, token }: FakeOption
       inFlight--;
     }
     if (listId === undefined) return page(lists, entry.query, 1000, 1000);
+    if (writes) {
+      if (!lists.some((list) => list.id === entry.target)) return tasksError(404, "notFound");
+      return write((tasks[entry.target] ??= []), entry, assigned);
+    }
     const items = (tasks[entry.target] ?? []).filter((task) => matches(task, entry.query));
     return page(items, entry.query, 20, 100);
   });

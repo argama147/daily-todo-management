@@ -9,7 +9,7 @@
 | Bearer の確認、A2 更新、A3 サインアウト | できた（B1） |
 | A1 Google サインイン、Google のトークンの保管と更新 | できた（B2）。本物の Google ではまだ確かめていない |
 | T1・T2 一覧 | できた（B3）。本物の Google ではまだ確かめていない |
-| T3・T4 追加・変更 | まだ（B4） |
+| T3・T4 追加・変更 | できた（B4）。本物の Google ではまだ確かめていない |
 | T5・T6 移動・削除 | まだ（B5） |
 
 ## 中の作り
@@ -28,10 +28,10 @@ flowchart LR
   bearer -->|"通す"| handler
   handler --> d1[("D1")]
   handler -->|"A1"| oauth["Google のトークン<br/>エンドポイント"]
-  handler -->|"T1・T2"| google["Google Tasks API"]
+  handler -->|"T1〜T4"| google["Google Tasks API"]
 ```
 
-T3〜T6 は Bearer の確認まで通り、その先は未実装の印（501）です。
+T5・T6 は Bearer の確認まで通り、その先は未実装の印（501）です。
 
 エラーはどれも契約の ErrorResponse の形（code、message、field、retryable、requestId）で返します。501 は契約にない一時的な状態なので、形だけを ErrorResponse に合わせ、code は INTERNAL にしています。
 
@@ -48,9 +48,11 @@ T3〜T6 は Bearer の確認まで通り、その先は未実装の印（501）�
 | `src/google/accounts.ts` | Google のトークンの保存と更新。`getGoogleAccessToken` が access\_token を渡す |
 | `src/google/tasks-client.ts` | Google Tasks API の呼び出し。401 の取り直し、時間切れ、エラーの変換。T1〜T6 はここを通す |
 | `src/google/http.ts` | Google の応答の読み取りと、回数制限のエラー |
-| `src/tasks/handlers.ts` | T1・T2 の中身 |
+| `src/tasks/handlers.ts` | T1〜T4 の中身 |
 | `src/tasks/snapshot.ts` | リストとタスクの集め方。ページ送り、1,000件の打ち切り、一部の失敗 |
+| `src/tasks/task-input.ts` | T3・T4 のボディの確認と、Google に送る形への変換 |
 | `src/tasks/google-model.ts` | Google のリスト・タスクから契約の形への変換 |
+| `src/request-body.ts` | JSON のボディの読み取りと、契約にない項目の 400 |
 | `src/clock.ts` | 今の時刻の型。テストで時刻を進めるために、外から渡す |
 | `src/errors.ts` | 契約どおりのエラーの応答を作る。`ApiError` を投げると、その形で返る |
 | `src/middleware/request-id.ts` | X-Request-Id（BFF が要求ごとに作る。端末から来た値は使わない） |
@@ -62,6 +64,7 @@ T3〜T6 は Bearer の確認まで通り、その先は未実装の印（501）�
 | `test/session.test.ts` | 15分・90日の期限、refreshToken の入れ替わり、60秒の猶予、サインアウト、最後の端末の後片付け |
 | `test/google-signin.test.ts` | A1 の分岐、暗号化、access\_token の更新、許可がなくなったとき |
 | `test/task-lists.test.ts` | T1・T2 のページ送り、打ち切り、一部の失敗、Google のエラーの変換 |
+| `test/task-changes.test.ts` | T3・T4 で Google に送る中身、入力の確認、やり直さないこと、Google のエラーの変換 |
 | `test/google.ts`、`test/google-tasks.ts` | Google（トークンと Tasks API）の代わりに応答を返す道具。本物の Google には接続しない |
 | `test/contract.ts` | openapi.yaml と JSON 例を読んで照合する道具 |
 | `test/setup.ts`、`test/db.ts` | テスト用の D1 にマイグレーションを当て、見本の行を入れる道具 |
@@ -184,6 +187,46 @@ flowchart TD
 
 出典: [Workers の上限](https://developers.cloudflare.com/workers/platform/limits/)、[Workers の料金](https://developers.cloudflare.com/workers/platform/pricing/)、[Tasks API の上限](https://developers.google.com/workspace/tasks/limits)、[tasks.list](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/list)
 
+## 追加と変更（T3・T4）
+
+入力を確かめてから Google を1回だけ呼び、返ってきたタスクを契約の形にして丸ごと返します。
+
+```mermaid
+flowchart TD
+  body["T3・T4 のボディ"] --> check{"契約に合うか"}
+  check -->|"合わない"| e400["400 INVALID_ARGUMENT<br/>Google は呼ばない"]
+  check -->|"合う"| call["tasks.insert / tasks.patch"]
+  call -->|"200"| ok["201 / 200 変わった後のタスク"]
+  call -->|"401（1回目）"| renew["access_token を取り直す"] --> call
+  call -->|"404"| e404["404 NOT_FOUND"]
+  call -->|"400・422"| e400g["400 INVALID_ARGUMENT"]
+  call -->|"5xx・時間切れ"| e502["502 UPSTREAM_ERROR<br/>やり直さない"]
+```
+
+回数制限（429）、許可の取り消し（401）、許可なし（403）は T1・T2 と同じです。
+
+| T4 で届いた値 | Google に送る値 |
+| --- | --- |
+| キーがない | 送らない（変わらない） |
+| `title: "…"` | そのまま。前後の空白も BFF では削らない |
+| `notes: null` か `""` | `notes: null`（消える） |
+| `due: "2026-12-24"` | `due: "2026-12-24T00:00:00.000Z"` |
+| `due: null` | `due: null`（消える） |
+| `status: "completed"` | `status` だけ。完了の時刻は Google が付ける |
+| `status: "needsAction"` | `status` と `completed: null` |
+
+T3 では、null と空のメモは送りません。
+
+| 決まり | 理由 |
+| --- | --- |
+| 5xx と時間切れでは、BFF はやり直さない | Google の側では済んでいるかもしれず、追加をやり直すと2件になる（D8）。アプリは 502 を受けると一覧を取り直すので、済んでいれば画面に出る |
+| 401 なら access\_token を取り直して、もう一度だけ送る | 401 は Google が中身を見る前に断った応答なので、2件にはならない |
+| Google の 400・422 は INVALID\_ARGUMENT（field は null） | BFF の確認を通った値を Google が受け付けなかったとき。BFF の不具合（500）とは分ける |
+| Google が削除済みのタスクを返したら 404 | 消えたタスクを、変えられたように見せない |
+| 長さは文字（コードポイント）で数える | 契約の maxLength と同じ数え方。絵文字も1文字 |
+
+出典: [tasks.insert](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/insert)、[tasks.patch](https://developers.google.com/tasks/reference/rest/v1/tasks/patch)、[部分的な変更で null を送ると項目が消えること](https://developers.google.com/tasks/performance)（2026-12-23 に確認）
+
 ## 使い方
 
 Node は 26（`.node-version`）を使います。
@@ -266,6 +309,6 @@ openapi.yaml を変えたのに型を作り直し忘れると「生成した型�
 
 ## まだしないこと
 
-- T3〜T6 の中身: B4・B5
-- 本物の Google でのサインインと一覧の確認: H1 の Web クライアントができてから。`completedMin` を渡した呼び出しに未完了も混ざるかも見る（どちらでも結果は同じ。混ざるなら、リストごとの2回を1回に減らせる）
+- T5・T6 の中身: B5
+- 本物の Google でのサインイン・一覧・追加・変更の確認: H1 の Web クライアントができてから。`completedMin` を渡した呼び出しに未完了も混ざるかも見る（どちらでも結果は同じ。混ざるなら、リストごとの2回を1回に減らせる）
 - デプロイ、Cloudflare のアカウントと D1 の作成: H2 と実装フェーズ

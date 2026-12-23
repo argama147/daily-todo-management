@@ -7,7 +7,7 @@ import { appVersion } from "./middleware/app-version";
 import { bearerAuth } from "./middleware/bearer-auth";
 import { requestId } from "./middleware/request-id";
 import { type OperationId, ROUTES } from "./routes";
-import { getSnapshot, listTaskLists } from "./tasks/handlers";
+import { createTask, getSnapshot, listTaskLists, updateTask } from "./tasks/handlers";
 
 export type AppEnv = {
   Bindings: Env;
@@ -35,6 +35,8 @@ export function createApp({ now = Date.now }: { now?: Clock } = {}) {
     authSignout: authSignout(now),
     getSnapshot: getSnapshot(now),
     listTaskLists: listTaskLists(now),
+    createTask: createTask(now),
+    updateTask: updateTask(now),
   };
 
   app.use("*", requestId());
