@@ -49,8 +49,9 @@ const refresh = (refreshToken: string) =>
   call("POST", "/api/v1/auth/refresh", { body: JSON.stringify({ refreshToken }) });
 const signOut = (accessToken: string) => call("POST", "/api/v1/auth/signout", { bearer: accessToken });
 
-/** Bearer の確認を通ると、未実装の T2 が 501 を返す。通らないと 401。 */
-const isSignedIn = async (accessToken: string) => (await call("GET", "/api/v1/lists", { bearer: accessToken })).status === 501;
+/** Bearer の確認を通ると、T1 が形の違う completedMin を 400 で断る（Google は呼ばない）。通らないと 401。 */
+const isSignedIn = async (accessToken: string) =>
+  (await call("GET", "/api/v1/snapshot?completedMin=x", { bearer: accessToken })).status === 400;
 
 async function refreshOk(refreshToken: string): Promise<SessionTokens> {
   const res = await refresh(refreshToken);

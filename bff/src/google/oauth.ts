@@ -1,9 +1,8 @@
 import { ApiError } from "../errors";
+import { parseObject, rateLimited } from "./http";
 
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const TIMEOUT_MS = 10_000;
-/** Google が 429 に Retry-After を付けなかったときに、端末へ伝える秒数。 */
-const DEFAULT_RETRY_AFTER_SECONDS = 30;
 
 export const TASKS_SCOPE = "https://www.googleapis.com/auth/tasks";
 
@@ -63,7 +62,7 @@ async function requestTokens(env: Env, params: Record<string, string>): Promise<
     });
     status = res.status;
     retryAfter = res.headers.get("Retry-After");
-    body = parseObject(await res.text());
+    body = parseObject(await res.text()) ?? {};
   } catch (err) {
     console.error("google token endpoint is unreachable", err instanceof Error ? err.name : "unknown");
     throw new ApiError(502, "UPSTREAM_ERROR", "google token endpoint is unreachable");
@@ -74,10 +73,7 @@ async function requestTokens(env: Env, params: Record<string, string>): Promise<
 
   const reason = typeof body.error === "string" && /^[a-z_]{1,40}$/.test(body.error) ? body.error : "unknown";
   console.error("google token endpoint returned an error", { status, reason });
-  if (status === 429) {
-    const seconds = /^\d{1,5}$/.test(retryAfter ?? "") ? Number(retryAfter) : DEFAULT_RETRY_AFTER_SECONDS;
-    throw new ApiError(429, "RATE_LIMITED", "google rate limit exceeded", { retryAfterSeconds: seconds });
-  }
+  if (status === 429) throw rateLimited(retryAfter);
   if (status >= 500) throw new ApiError(502, "UPSTREAM_ERROR", "google token endpoint failed");
   // invalid_client など。やり直しても直らない BFF の設定まちがいなので 500 にする
   throw new Error(`google token endpoint rejected the BFF: ${status} ${reason}`);
@@ -127,19 +123,7 @@ function decodeJwtPayload(jwt: string): Record<string, unknown> {
   const payload = jwt.split(".")[1] ?? "";
   try {
     const binary = atob(payload.replaceAll("-", "+").replaceAll("_", "/"));
-    return parseObject(new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0))));
-  } catch {
-    return {};
-  }
-}
-
-/** JSON のオブジェクトでなければ空にする。 */
-function parseObject(text: string): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(text);
-    return value !== null && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {};
+    return parseObject(new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)))) ?? {};
   } catch {
     return {};
   }

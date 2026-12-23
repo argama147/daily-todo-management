@@ -8,7 +8,7 @@
 | --- | --- |
 | Bearer の確認、A2 更新、A3 サインアウト | できた（B1） |
 | A1 Google サインイン、Google のトークンの保管と更新 | できた（B2）。本物の Google ではまだ確かめていない |
-| T1・T2 一覧 | まだ（B3） |
+| T1・T2 一覧 | できた（B3）。本物の Google ではまだ確かめていない |
 | T3・T4 追加・変更 | まだ（B4） |
 | T5・T6 移動・削除 | まだ（B5） |
 
@@ -28,14 +28,10 @@ flowchart LR
   bearer -->|"通す"| handler
   handler --> d1[("D1")]
   handler -->|"A1"| oauth["Google のトークン<br/>エンドポイント"]
-  handler -.->|"まだ"| google["Google Tasks API"]
-  classDef now stroke:#3b82f6,stroke-width:3px
-  classDef later stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
-  class rid,ver,route,bearer,handler,d1,oauth,e400,e401,e404,e426 now
-  class google later
+  handler -->|"T1・T2"| google["Google Tasks API"]
 ```
 
-青い枠はできているもの、灰色の点線の枠はこれから作るものです。
+T3〜T6 は Bearer の確認まで通り、その先は未実装の印（501）です。
 
 エラーはどれも契約の ErrorResponse の形（code、message、field、retryable、requestId）で返します。501 は契約にない一時的な状態なので、形だけを ErrorResponse に合わせ、code は INTERNAL にしています。
 
@@ -49,7 +45,12 @@ flowchart LR
 | `src/auth/tokens.ts` | トークンの作り方とハッシュ、15分・90日・60秒の値 |
 | `src/google/oauth.ts` | Google のトークンのエンドポイントの呼び出しと、id\_token の確認 |
 | `src/google/encryption.ts` | Google のトークンの暗号化（AES-256-GCM） |
-| `src/google/accounts.ts` | Google のトークンの保存と更新。T1〜T6 は `getGoogleAccessToken` で access\_token を受け取る |
+| `src/google/accounts.ts` | Google のトークンの保存と更新。`getGoogleAccessToken` が access\_token を渡す |
+| `src/google/tasks-client.ts` | Google Tasks API の呼び出し。401 の取り直し、時間切れ、エラーの変換。T1〜T6 はここを通す |
+| `src/google/http.ts` | Google の応答の読み取りと、回数制限のエラー |
+| `src/tasks/handlers.ts` | T1・T2 の中身 |
+| `src/tasks/snapshot.ts` | リストとタスクの集め方。ページ送り、1,000件の打ち切り、一部の失敗 |
+| `src/tasks/google-model.ts` | Google のリスト・タスクから契約の形への変換 |
 | `src/clock.ts` | 今の時刻の型。テストで時刻を進めるために、外から渡す |
 | `src/errors.ts` | 契約どおりのエラーの応答を作る。`ApiError` を投げると、その形で返る |
 | `src/middleware/request-id.ts` | X-Request-Id（BFF が要求ごとに作る。端末から来た値は使わない） |
@@ -60,7 +61,8 @@ flowchart LR
 | `test/app.test.ts` | BFF の応答を JSON 例と比べる。実装したルートは `IMPLEMENTED` に足す |
 | `test/session.test.ts` | 15分・90日の期限、refreshToken の入れ替わり、60秒の猶予、サインアウト、最後の端末の後片付け |
 | `test/google-signin.test.ts` | A1 の分岐、暗号化、access\_token の更新、許可がなくなったとき |
-| `test/google.ts` | Google の代わりに応答を返す道具。本物の Google には接続しない |
+| `test/task-lists.test.ts` | T1・T2 のページ送り、打ち切り、一部の失敗、Google のエラーの変換 |
+| `test/google.ts`、`test/google-tasks.ts` | Google（トークンと Tasks API）の代わりに応答を返す道具。本物の Google には接続しない |
 | `test/contract.ts` | openapi.yaml と JSON 例を読んで照合する道具 |
 | `test/setup.ts`、`test/db.ts` | テスト用の D1 にマイグレーションを当て、見本の行を入れる道具 |
 | `migrations/` | D1 の表（番号順に当てる）。main に入ったファイルは直さず、新しい番号で足す |
@@ -140,6 +142,47 @@ stateDiagram-v2
 | Google が invalid\_grant を返したときだけ「断られた」とみる | 一時的な失敗（5xx、時間切れ、429）や鍵の設定まちがいで、利用者をサインアウトさせない |
 | 「断られた」と分かったら印を付け、A2 はその印で REAUTH\_REQUIRED を返す | A2 のたびに Google へ問い合わせると、15分ごとの更新が遅くなり、Google が止まるとサインインも続けられない |
 | ログには Google の error の種類だけを出す | コード、トークン、秘密の値をログに残さない |
+
+## 一覧の取り方（T1・T2）
+
+T1 は、リスト一覧を取ってから、リストごとに「未完了」と「完了」を別々に取ります。並べ分けはアプリがするので、BFF は集めて形を直すだけです。
+
+```mermaid
+flowchart TD
+  t1["T1 snapshot"] --> lists["リスト一覧を全ページ取る"]
+  lists --> pool["リストごとの取得を、同時に6本まで進める"]
+  pool --> open["未完了<br/>showCompleted=false"]
+  pool --> done["完了（completedMin があるときだけ）<br/>showCompleted・showHidden・completedMin"]
+  open & done --> page{"続きのページがある？"}
+  page -->|"ある・1,000件未満"| pool
+  page -->|"ある・1,000件に届いた"| cut["打ち切り<br/>truncated を true"]
+  page -->|"ない"| merge["まとめて返す"]
+  cut --> merge
+  open & done -->|"どれか1つでも失敗"| fail["残りをやめて 502（D6）"]
+```
+
+| 決まり | 理由 |
+| --- | --- |
+| 1リスト1,000件（D4）は、未完了と完了を合わせて数え、未完了を先に残す | 契約の「1リスト1,000件」のとおり。やることのほうが、終わったことより大事 |
+| 失敗が1つ分かったら、まだ始めていない取得をやめる | どうせ 502 になるので、Google の回数を無駄に使わない |
+| 回数制限・許可の取り消し・許可なしは、1つのリストだけでも 502 にせず、429・401・403 で返す | アプリの動きが違う（待つ、サインインし直す、許可を求め直す） |
+| 401 なら access\_token を1回だけ取り直す | 期限の計算がずれたときに直る。許可の取り消しなら、取り直しの段階で分かる |
+| 時間切れは、Google への1回が10秒、全体が25秒 | アプリの時間切れ（30秒）より先に、契約の形で答える |
+| 取っている間に完了・移動して2回現れたタスクは、新しいほうだけを返す | 同じ ID のタスクが2つあると、アプリの一覧が壊れる |
+| `fetchedAt` は、取り始めた時刻 | 取っている間の変更が入っているとは限らない |
+
+### 上限（2026-12-23 に公式の文書で確認）
+
+| 上限 | 値 | T1 での使い方 |
+| --- | --- | --- |
+| Workers から外への呼び出し（1つの要求につき） | 無料 50回、有料 10,000回 | 1 ＋ リスト数 × 2 ＋ 100件を超えたぶんのページ数 ＋ トークンの取り直し（0〜2回） |
+| Workers が同時に応答を待てる接続 | 6本 | 6本まで |
+| Workers の CPU 時間（待ち時間は数えない） | 無料 10ミリ秒、有料は既定で30秒 | 手元の目安で1,000件あたり約3ミリ秒 |
+| Google Tasks API | 1日 50,000回（数える単位は文書にない。同じプロジェクトの Web版も合わせて数えられるとみておく） | リスト10個なら1回の更新で21回。1日に約2,300回の更新ぶん |
+
+無料枠では、**リストが23個くらいを超えるか、100件を超えるリストがいくつもあると、T1 が毎回 502 になる見込みです**（例: リスト10個なら、100件を超えたぶんの追加のページは27ページまで）。近づいたかどうかは、エラーのログの `calls` で分かります。広げる方法は、Workers を有料（月5ドルから）にするか、Google の一括呼び出し（batch）にまとめるかで、初めてデプロイする前（H2）に決めます。
+
+出典: [Workers の上限](https://developers.cloudflare.com/workers/platform/limits/)、[Workers の料金](https://developers.cloudflare.com/workers/platform/pricing/)、[Tasks API の上限](https://developers.google.com/workspace/tasks/limits)、[tasks.list](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/list)
 
 ## 使い方
 
@@ -223,6 +266,6 @@ openapi.yaml を変えたのに型を作り直し忘れると「生成した型�
 
 ## まだしないこと
 
-- T1〜T6 の中身（Google Tasks API の呼び出し）: B3〜B5
-- 本物の Google でのサインインの確認: H1 の Web クライアントができてから
+- T3〜T6 の中身: B4・B5
+- 本物の Google でのサインインと一覧の確認: H1 の Web クライアントができてから。`completedMin` を渡した呼び出しに未完了も混ざるかも見る（どちらでも結果は同じ。混ざるなら、リストごとの2回を1回に減らせる）
 - デプロイ、Cloudflare のアカウントと D1 の作成: H2 と実装フェーズ
