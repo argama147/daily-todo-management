@@ -1,5 +1,7 @@
 package com.argama147.todo.shared.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * 期限別の区分。並びはタブの順。
  * 境の決まりは api/fixtures/categorize/README.md にあり、Web版の分類とそろえる。
@@ -42,10 +44,22 @@ data class DueGroup(
     val count: Int get() = tasks.size
 }
 
+/** リスト別の並び順。リストごとに選ぶ。 */
+@Serializable
+enum class ListSortOrder {
+    /** 手動順。選んでいないリストはこれ（Q13） */
+    MANUAL,
+
+    /** 期限の早い順 */
+    DUE_DATE,
+}
+
 /** リスト別の1リストと、そこに並べるタスク。 */
 data class ListGroup(
     val list: TaskList,
-    /** 未完了のタスク。手動順で、サブタスクは親のすぐ下に続く。 */
+    /** 長押しでの並べ替えは、手動順のときだけ（Q21） */
+    val sortOrder: ListSortOrder,
+    /** 未完了のタスク。[sortOrder] の順で、サブタスクは親のすぐ下に続く。 */
     val activeTasks: List<ListedTask>,
     /** 完了したタスク。完了が新しい順。 */
     val completedTasks: List<Task>,
