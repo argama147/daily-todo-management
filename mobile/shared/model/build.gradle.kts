@@ -10,3 +10,10 @@ kotlin {
         }
     }
 }
+
+// テストが読むモジュールの外のファイル。書かないと、例だけを変えたときに前の結果が使われる
+tasks.named("jvmTest") {
+    inputs.dir(layout.settingsDirectory.dir("../../api/fixtures/categorize"))
+        .withPropertyName("categorizeFixtures")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
