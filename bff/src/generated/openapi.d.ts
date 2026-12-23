@@ -18,6 +18,11 @@ export interface paths {
          * @description Play services の AuthorizationClient で受け取った serverAuthCode を渡してサインインし、
          *     アプリ用セッションを受け取ります。BFF は Google と交換した refresh_token を保管し、
          *     Google のトークンは端末に返しません。
+         *     serverAuthCode は、openid・email・profile・tasks の4つのスコープで受け取ったものを渡します。
+         *
+         *     Google が refresh_token を返すのは、最初に許可したときと、許可画面を出し直したときだけです。
+         *     返らず、BFF にも使えるものがなければ 401 REAUTH_REQUIRED を返します（最後の端末でサインアウトした後など）。
+         *     端末は許可画面を出し直して、新しい serverAuthCode でもう一度呼びます。
          */
         post: operations["authGoogle"];
         delete?: never;
@@ -43,6 +48,9 @@ export interface paths {
          *     使い終わった refreshToken がもう一度届いたときは、次のようにします（N3）。
          *     - 60秒以内: 応答が届かなかったとみて、また新しい組を返します。前に返した組とは別の値です。
          *     - 60秒を過ぎた: 401 SESSION_EXPIRED を返し、その端末のセッションを切ります。ほかの端末には影響しません。
+         *
+         *     Google に許可を断られたことを BFF が知っていれば、401 REAUTH_REQUIRED を返し、その端末のセッションを消します。
+         *     A2 のたびに Google へ問い合わせることはしません。
          */
         post: operations["authRefresh"];
         delete?: never;
@@ -63,6 +71,7 @@ export interface paths {
         /**
          * A3 サインアウト
          * @description このセッションを BFF から消します。Google の許可は取り消さず（D3）、ほかの端末はサインインしたままです（N2）。
+         *     最後の端末なら、BFF に保存した Google の refresh_token もすぐ消します。
          *     ボディは送りません。
          */
         post: operations["authSignout"];
@@ -488,7 +497,10 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            /** @description AUTH_CODE_INVALID（Google との交換に失敗した。コードの期限切れ、使用済み） */
+            /**
+             * @description AUTH_CODE_INVALID（Google との交換に失敗した。コードの期限切れ、使用済み）、
+             *     または REAUTH_REQUIRED（使える refresh_token がない。許可画面を出し直す）
+             */
             401: {
                 headers: {
                     "X-Request-Id": components["headers"]["XRequestId"];

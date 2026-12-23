@@ -45,7 +45,7 @@
 | # | メソッドとパス | 用途 | BFFが呼ぶGoogle API |
 | --- | --- | --- | --- |
 | A1 | POST /api/v1/auth/google | serverAuthCode を渡してサインインし、アプリ用セッションを受け取る | OAuthのコード交換 |
-| A2 | POST /api/v1/auth/refresh | アプリ用セッションの更新 | なし |
+| A2 | POST /api/v1/auth/refresh | アプリ用セッションの更新 | なし（許可が取り消されたかは、T1〜T6 などで Google に断られたときの印で見る） |
 | A3 | POST /api/v1/auth/signout | サインアウト | なし（D3） |
 | T1 | GET /api/v1/snapshot | リスト一覧、未完了の全タスク、指定時刻以降に完了したタスクを一度に取る | tasklists.list、リストごとに tasks.list |
 | T2 | GET /api/v1/lists | リスト一覧だけを取る | tasklists.list |
@@ -130,7 +130,7 @@ id は Google の sub（利用者ごとに変わらない番号）です。設�
 
 端末はGoogleの認可コード（serverAuthCode）をBFFに渡し、代わりにアプリ用の accessToken と refreshToken を受け取ります。Google の access\_token と refresh\_token は端末に返しません。
 
-1. アプリが Play services の AuthorizationClient で、tasks を含むスコープと requestOfflineAccess（BFF の Web クライアントID）を指定して serverAuthCode を受け取る
+1. アプリが Play services の AuthorizationClient で、4つのスコープ（openid、email、profile、tasks）と requestOfflineAccess（BFF の Web クライアントID）を指定して serverAuthCode を受け取る
 2. A1 に serverAuthCode を送る。BFF は Google と交換し、id\_token で利用者（sub）を確かめ、tasks スコープが許可されたかを確かめ、Google の refresh\_token を暗号化して D1 に保管する（R4、N4）
 3. BFF はアプリ用の accessToken（短命）と refreshToken（長命）を返す
 4. 端末は 401 UNAUTHENTICATED を受けたら A2 で更新し、元の要求を1回だけやり直す（Ktor の Auth プラグインの refreshTokens に当たる）
@@ -178,7 +178,41 @@ sequenceDiagram
 | --- | --- |
 | 400 INVALID\_ARGUMENT | serverAuthCode がない |
 | 401 AUTH\_CODE\_INVALID | Google との交換に失敗した（コードの期限切れ、使用済み） |
+| 401 REAUTH\_REQUIRED | Google が refresh\_token を返さず、BFF にも使えるものがない（B2 で追加） |
 | 403 SCOPE\_MISSING | 利用者が tasks の許可を外した |
+
+Google が refresh\_token を返すのは、最初に許可したときと、許可画面を出し直したときだけです。同じアカウントでもう一度サインインしたときは、ふつう返りません。そこで、返らなかったときは次のように分けます。
+
+```mermaid
+flowchart TD
+  a["A1 serverAuthCode が届く"] --> x{"Google と交換"}
+  x -->|"断られた"| e1["401 AUTH_CODE_INVALID"]
+  x -->|"できた"| sc{"tasks の許可があるか"}
+  sc -->|"ない"| e2["403 SCOPE_MISSING"]
+  sc -->|"ある"| rt{"refresh_token が<br/>返ってきたか"}
+  rt -->|"返った"| save["暗号化して保存"] --> ok["200 セッションを返す"]
+  rt -->|"返らない"| old{"保存したものが<br/>今も使えるか"}
+  old -->|"使える<br/>（ほかの端末が残っている）"| ok
+  old -->|"ない・失効している"| e3["401 REAUTH_REQUIRED"]
+  e3 --> again["アプリが許可画面を出し直す"] -.->|"新しい serverAuthCode"| a
+  classDef good stroke:#2e8b57,stroke-width:3px
+  classDef bad stroke:#c0392b,stroke-width:3px
+  classDef app stroke:#d97706,stroke-width:3px,stroke-dasharray:5 5
+  class ok good
+  class e1,e2,e3 bad
+  class again app
+```
+
+緑の枠はサインインできた、赤い枠は契約のエラー、オレンジの点線の枠はアプリがすることです。
+
+| 場面 | 利用者に見えること |
+| --- | --- |
+| 初めてのサインイン | 許可画面が1回出る |
+| 2台目のサインイン | ふつうは許可画面が出ない（1台目の許可を使う） |
+| 最後の端末でサインアウトした後のサインイン | 許可画面がもう一度出る。保存した refresh\_token を消してあるため |
+| Google 側で許可を取り消した後のサインイン | 許可画面が出る（Google にとっては最初の許可と同じ） |
+
+許可画面を出し直すには、アプリが AuthorizationRequest に `requestOfflineAccess(serverClientId)` と `setPrompt(Prompt.CONSENT)` を付けます。最初から付けると毎回許可画面が出るので、A1 が REAUTH\_REQUIRED を返したときだけ付けます。手元に前のセッションが残っているときは、サインインし直す前に A3 を呼びます。残したままだと、その端末が2台に数えられます。
 
 ### A2 POST /api/v1/auth/refresh
 
@@ -221,11 +255,24 @@ flowchart TD
 | --- | --- |
 | 400 INVALID\_ARGUMENT | refreshToken がない、契約にない項目がある |
 | 401 SESSION\_EXPIRED | refreshToken が無効（知らない値、期限切れ、使い終わって60秒を過ぎた、サインアウト済み） |
-| 401 REAUTH\_REQUIRED | Google 側で許可が取り消された（B2 で作る） |
+| 401 REAUTH\_REQUIRED | Google に許可を断られたことが、BFF に分かっている |
+
+A2 のたびに Google へ問い合わせることはしません。Google に refresh\_token を断られたら（B3 からの T1〜T6 と、A1）、BFF が利用者の行に印を付け、A2 はその印を見ます。REAUTH\_REQUIRED を返したら、その端末のセッションは消します。どれか1台が許可し直せば印は消え、まだサインイン中のほかの端末はそのまま使えます。
 
 ### A3 POST /api/v1/auth/signout
 
 Bearer つきの空のボディで、204 を返します。BFF はこのセッションを消します。同じアカウントでサインインしているほかの端末は、そのまま使えます（N2）。Google の許可は取り消しません（D3）。許可の取り消しは設定画面に別の操作として置きます。
+
+BFF が預かっている Google の refresh\_token は、その利用者の最後の端末がいなくなったらすぐ消します（2026-12-23 に決定）。
+
+| 端末がいなくなる理由 | ほかの端末が残っている | 最後の端末だった |
+| --- | --- | --- |
+| サインアウト（A3） | 残す | 消す |
+| 使い終わった refreshToken が60秒を過ぎて届いた（N3） | 残す | 消す |
+| 90日使わなかった | 残す | 消す（だれかのサインインか更新のついでに片付ける） |
+| Google に許可を断られた | 使えなくなった値だけを消し、印を残す | 消す |
+
+アプリを消しただけの端末は BFF から見えないので、最後に使ってから90日たつまでは「残っている端末」に数えます。
 
 Google 側で許可が取り消された、または Google の refresh\_token が失効したときは、どのAPIも 401 REAUTH\_REQUIRED を返します。
 
@@ -337,7 +384,7 @@ GET /api/v1/snapshot?completedMin=2026-12-15T15:00:00Z
 | --- | --- | --- | --- |
 | UNAUTHENTICATED | 401 | accessToken の期限切れ・不正 | A2 で更新して1回だけやり直す |
 | SESSION\_EXPIRED | 401 | refreshToken が無効 | サインイン画面へ |
-| REAUTH\_REQUIRED | 401 | Google 側で許可が取り消された、Google の refresh\_token が失効した | サインイン画面へ（許可を求め直す） |
+| REAUTH\_REQUIRED | 401 | Google 側で許可が取り消された、Google の refresh\_token が失効した。A1 では、使える refresh\_token がない | サインイン画面へ（許可画面を出し直す） |
 | AUTH\_CODE\_INVALID | 401 | A1 のコード交換に失敗 | もう一度サインインを試す |
 | SCOPE\_MISSING | 403 | tasks の許可がない | 許可を求め直す |
 | INVALID\_ARGUMENT | 400 | 項目の不足、長すぎる、形が違う（field に項目名） | 楽観的更新を戻し、入力のエラーを出す |
@@ -416,15 +463,16 @@ D1〜D13はすべて2026-12-17に本人がチャットで決めました。こ�
 | D12 | 割り当てタスク | 返さない（Web版と同じ） |
 | D13 | API契約の定義方法 | OpenAPI 3.1 を正にする。TypeScript の型は生成し、Kotlin の DTO は手書きして共通の JSON 例で照合する |
 
-### セッションの決定（N2〜N4）
+### セッションの決定（N2〜N4 と、鍵を消す時期）
 
-BFF のログインの土台を作る前に、2026-12-23 に本人がチャットで決めました。番号は、1月3日までの作業順の案で付けたものです。
+BFF のログインの土台を作る前に、2026-12-23 に本人がチャットで決めました。番号は、1月3日までの作業順の案で付けたものです。最後の行は、Google サインイン（B2）を作る前に決めました。
 
 | # | 決めたこと | 決定 | 理由 |
 | --- | --- | --- | --- |
 | N2 | 同じアカウントで複数の端末にサインインできるか | できる。サインアウトはその端末だけ | 2台持ちや買い替えのときに困らない |
 | N3 | 使い終わった refreshToken がもう一度届いたら | 60秒以内なら通す。過ぎていたら、その端末のセッションだけ切る | 通信が切れただけならサインインし直さずに済む。60秒を過ぎたものは、盗まれた可能性があるとみて止める |
 | N4 | Google の refresh\_token の守り方 | 暗号化して D1 に置き、鍵は Workers の秘密の値に置く | D1 の中身だけが漏れても、Google のタスクは読まれない |
+| — | 最後の端末でサインアウトしたら、保存した Google の refresh\_token をどうするか | すぐ消す。Google アカウント側の許可は取り消さない | サインアウトした人の鍵がサーバーに残らない。次のサインインでは許可画面がもう一度出る |
 
 D1 の表と実装は [bff/README.md](../../bff/README.md) にあります。
 
@@ -436,5 +484,6 @@ D1 の表と実装は [bff/README.md](../../bff/README.md) にあります。
 - [Google Tasks API の Task リソース](https://developers.google.com/tasks/reference/rest/v1/tasks)（項目、文字数の上限、due は日付だけ）
 - [tasks.list](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/list)（maxResults は最大100、pageToken、completedMin、showHidden、showAssigned）
 - [tasks.move](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/move)（parent を省くと最上位へ、previous、destinationTasklist、非表示の完了タスクの制限）
+- Google のサインイン（2026-12-23 に確認）: [AuthorizationRequest.Builder](https://developers.google.com/android/reference/com/google/android/gms/auth/api/identity/AuthorizationRequest.Builder)（refresh\_token は最初のコードで返り、その後は許可し直しが要る。`forceCodeForRefreshToken` は非推奨で、代わりが `Prompt.CONSENT`）、[Web サーバー向けの OAuth 2.0](https://developers.google.com/identity/protocols/oauth2/web-server)（交換と更新、invalid\_grant）、[OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)（id\_token の確かめ方）、[refresh\_token が使えなくなる理由](https://developers.google.com/identity/protocols/oauth2)（6か月使わない、公開状態が「テスト」なら7日など）
 - [今日のタスク モバイル版 全体設計（モジュール構成案）](design.md)
 - [今日のタスク Web版とモバイル版の仕様差分](spec.md)（Q1〜Q23の決定）

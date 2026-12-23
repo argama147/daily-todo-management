@@ -7,7 +7,15 @@ export default defineConfig({
     cloudflareTest(async () => ({
       wrangler: { configPath: "./wrangler.jsonc" },
       // test/setup.ts がテスト用の D1 に当てる
-      miniflare: { bindings: { TEST_MIGRATIONS: await readD1Migrations("./migrations") } },
+      miniflare: {
+        bindings: {
+          TEST_MIGRATIONS: await readD1Migrations("./migrations"),
+          // 秘密の値の見本。本物はどこにも書かない
+          GOOGLE_OAUTH_CLIENT_ID: "test-client-id",
+          GOOGLE_OAUTH_CLIENT_SECRET: "test-client-secret",
+          GOOGLE_TOKEN_ENCRYPTION_KEY_V1: Buffer.alloc(32, 1).toString("base64"),
+        },
+      },
     })),
   ],
   test: {

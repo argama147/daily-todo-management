@@ -96,8 +96,8 @@ flowchart LR
     ext["Chrome拡張"]
     app["Androidアプリ<br/>android ビルド ＋ shared ビルド（KMP）"]
   end
-  bff["BFF<br/>Cloudflare Workers"]
-  store[("Google の refresh_token<br/>セッション")]
+  bff["BFF<br/>Cloudflare Workers ＋ Hono"]
+  store[("D1<br/>Google の refresh_token（暗号化）<br/>セッション")]
   google["Google Tasks API"]
   web -- "/api/tasks（Cookie、当面）" --> bff
   ext -- "/api/tasks" --> bff
@@ -153,7 +153,7 @@ Android側は、画面の状態（ViewModel）、Compose の UI、Hilt での組
 
 ### 認証とトークン
 
-1. Play services の AuthorizationClient で、tasks を含むスコープと requestOfflineAccess（BFFのWebクライアントID）を指定して認可し、serverAuthCode を受け取る
+1. Play services の AuthorizationClient で、openid・email・profile・tasks のスコープと requestOfflineAccess（BFFのWebクライアントID）を指定して認可し、serverAuthCode を受け取る
 2. serverAuthCode を BFF の POST /api/v1/auth/google に送る。BFF が Google と交換して refresh\_token を保管し、アプリ用の accessToken と refreshToken を返す（D2）
 3. アプリは accessToken と refreshToken を DataStore に、Tink の AEAD（鍵は Android Keystore）で暗号化して保存する。EncryptedSharedPreferences は非推奨のため使わない
 4. 共通側の AuthTokenProvider をこの保存先で実装し、401 を受けたらセッションを更新、更新できなければサインイン画面へ戻す
@@ -357,21 +357,32 @@ flowchart TD
 | リスト移動 | tasks.move の destinationTasklist（Q9） | タスク ID が変わらず、履歴と Undo が素直になる | Web 版の移動も合わせて直す |
 | UiState の形 | sealed interface | when で漏れなく分岐できる、いつものMVVMの書き方 | 画面が複雑になると Content が大きくなる。必要ならタブ単位で分ける |
 | 端末内の保存 | DataStore（KMP版）に JSON | 設定・履歴・前回の一覧を同じ仕組みで保存できる | 項目単位の更新や検索はできない。キャッシュが大きくなったら Room（KMP版）を別に検討 |
-| トークンの扱い | Google トークンは BFF のみ、端末はアプリ用セッション | 端末から Google の refresh\_token が漏れない。Web と同じ方針 | BFF にトークン保管と暗号化が必要（Cloudflare 側の D1 か KV） |
+| トークンの扱い | Google トークンは BFF のみ、端末はアプリ用セッション | 端末から Google の refresh\_token が漏れない。Web と同じ方針 | BFF にトークンの保管と暗号化が要る。D1 に暗号化して置き、鍵は Workers の秘密の値に分ける（R4、N4） |
 | HTTP クライアント | Ktor（エンジンは注入） | KMP 標準で、iOS では Darwin に差し替えるだけ | Retrofit ほど Android の資料は多くない |
 | DI | 共通側は素のコンストラクタ、Hilt は Android 側だけ | 共通側が DI に縛られず、iOS でもそのまま使える | Hilt の @Provides を手で書く量が増える |
 | UI | Compose Multiplatform を使わない | Android の Material 3 と最新 API をそのまま使える | iOS を足すときは SwiftUI で画面を別に作る |
 
 ## 未決事項と次のステップ
 
-6つのうち、リポジトリの置き場所、API 契約の定義方法、100件を超えるタスクの3つは2026-12-17に本人が決めました（P1、D13、D4）。残りは3つで、いちばん影響が大きいのは BFF の実装です。タイムゾーンは端末のタイムゾーンで並べ分けることに決まりました（Q2・Q11）。
+6つのうち4つは本人が決めました。リポジトリの置き場所、API 契約の定義方法、100件を超えるタスク（P1、D13、D4）と、BFF の実装（R3、R4、D2、P11、N4）です。残りは Google の審査とオフライン対応の2つです。タイムゾーンは端末のタイムゾーンで並べ分けることに決まりました（Q2・Q11）。
 
 - [ ] **リポジトリの置き場所**: 決定。同じリポジトリに mobile/ を足す（P1）。Web を web/ に移すのは Cloudflare 移行と同時にする
 - [ ] **API 契約の定義方法**: 決定。api/openapi.yaml（OpenAPI 3.1）を正とし、BFF と Web の TypeScript 型は生成、Kotlin の DTO は手書きして共通の JSON 例（api/fixtures/）で照合する（D13）。契約には、モバイル用のリストと未整列タスクの取得、tasks.move による移動、手動順の並べ替えを含める
-- [ ] **BFF の実装**: Cloudflare Workers 上のフレームワーク（Hono など）、Google トークンの保管先（D1 か KV）、アプリ用セッションは不透明な accessToken（15分）と使うたびに替わる refreshToken（90日）に決定（D2）、置き場所は Cloudflare（P11）。設定の同期（Q5）も同じ保存先に置くかを合わせて決める
+- [ ] **BFF の実装**: 決定。中身は下の表「BFF の作り方」。作りの説明は [bff/README.md](../../bff/README.md) にある
 - [ ] **100件を超えるタスク**: 決定。BFF が nextPageToken を追って全ページをまとめて返す。1リスト1,000件で打ち切り、打ち切ったら truncated の印を付ける（D4）
 - [ ] **Google の審査**: tasks は機密スコープなので、テストユーザー100人を超えて公開するには OAuth 同意画面の審査が要る。商用スタートの時期と合わせて確認する
 - [ ] **オフライン対応**: 最初の版は前回の一覧を表示するキャッシュを持つ（Q7）。キャッシュの保存方式（DataStore の JSON か Room の KMP 版か）と、通信できない間の操作を受け付けて後で送るかは未決
+
+### BFF の作り方
+
+| 項目 | 決定 | 理由 | 番号 |
+| --- | --- | --- | --- |
+| 置き場所 | Cloudflare Workers。モバイルが先に使い、Web版の移行は後 | 小規模の商用スタートを無料枠で始められる | P11 |
+| フレームワーク | Hono | ミドルウェアがそろい、Workers の実行環境でテストしやすい | R3 |
+| 保管先 | D1（SQL） | refreshToken は使うたびに替わるので、古いものをすぐ無効にしたい。KV は反映が遅れることがある | R4 |
+| アプリ用セッション | 不透明な accessToken（15分）と、使うたびに替わる refreshToken（90日）。D1 にはハッシュだけを置く | D1 の中身だけが漏れても、セッションを乗っ取られない | D2 |
+| Google の refresh\_token | 暗号化して D1 に置き、鍵は Workers の秘密の値に置く。最後の端末でサインアウトしたらすぐ消す | D1 の中身だけが漏れても Google のタスクは読まれず、サインアウトした人の鍵も残らない | N4 |
+| 設定の同期（Q5） | 同じ D1 に置く。作るのは初版の後 | 表にしやすい | R4 |
 
 ### 次のステップ
 

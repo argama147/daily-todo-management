@@ -4,18 +4,31 @@ import { hashToken } from "../src/auth/tokens";
 
 export const USER_ID = "108234567890123456789";
 
+/** 見本の利用者の行を入れる文。暗号文は見本なので、Google とやり取りするテストでは使えない。 */
+export const saveDummyAccount = () =>
+  env.DB
+    .prepare(
+      `INSERT INTO google_accounts
+         (user_id, refresh_token_ciphertext, refresh_token_iv, encryption_key_version, created_at, updated_at)
+       VALUES (?1, 'dummy-ciphertext', 'dummy-iv', 1, 0, 0)
+       ON CONFLICT (user_id) DO NOTHING`,
+    )
+    .bind(USER_ID);
+
+/** すべての表を空にする。 */
+export async function clearDb(): Promise<void> {
+  await env.DB.prepare("DELETE FROM google_accounts").run(); // ほかの3つの表の行も一緒に消える
+}
+
 /** 空にしてから、利用者を1人だけ入れる。 */
 export async function resetDb(): Promise<void> {
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM google_accounts"), // ほかの3つの表の行も一緒に消える
-    env.DB
-      .prepare(
-        `INSERT INTO google_accounts
-           (user_id, refresh_token_ciphertext, refresh_token_iv, encryption_key_version, created_at, updated_at)
-         VALUES (?1, 'dummy-ciphertext', 'dummy-iv', 1, 0, 0)`,
-      )
-      .bind(USER_ID),
-  ]);
+  await clearDb();
+  await saveDummyAccount().run();
+}
+
+/** Google に許可を断られた印を付ける。 */
+export async function markReauthRequired(): Promise<void> {
+  await env.DB.prepare("UPDATE google_accounts SET reauth_required_at = 0 WHERE user_id = ?1").bind(USER_ID).run();
 }
 
 /** JSON 例に書いてある値のトークンで、セッションを直接入れる。 */

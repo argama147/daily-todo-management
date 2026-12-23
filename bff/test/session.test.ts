@@ -6,7 +6,7 @@ import { createApp } from "../src/app";
 import { createSession, type SessionTokens } from "../src/auth/sessions";
 import { ROUTES } from "../src/routes";
 import { findOperation, openapi, validateResponse } from "./contract";
-import { count, resetDb, USER_ID } from "./db";
+import { count, markReauthRequired, resetDb, saveDummyAccount, USER_ID } from "./db";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -21,7 +21,15 @@ beforeEach(async () => {
   await resetDb();
 });
 
-const signIn = () => createSession(env.DB, { userId: USER_ID, platform: "android" }, now);
+async function signIn(): Promise<SessionTokens> {
+  const tokens = await createSession(
+    env.DB,
+    { userId: USER_ID, platform: "android", saveAccount: saveDummyAccount() },
+    now,
+  );
+  if (tokens === null) throw new Error("session was not created");
+  return tokens;
+}
 
 async function call(method: string, path: string, init: { bearer?: string; authorization?: string; body?: string } = {}) {
   const headers = new Headers({ "X-App-Version": "1.0.0+1" });
@@ -260,9 +268,33 @@ describe("A3 サインアウト", () => {
     await refreshOk(tablet.refreshToken);
   });
 
-  it("Google の refresh_token は残す（D3）", async () => {
-    await signOut((await signIn()).accessToken);
+  it("ほかの端末が残っているうちは Google のトークンを残し、最後の端末でサインアウトしたら消す", async () => {
+    const phone = await signIn();
+    const tablet = await signIn();
+    await signOut(phone.accessToken);
     expect(await count("google_accounts")).toBe(1);
+    await signOut(tablet.accessToken);
+    expect(await count("google_accounts")).toBe(0);
+  });
+
+  it("90日使われていない端末は、残っている端末に数えない", async () => {
+    await signIn(); // もう使っていない端末
+    now += 90 * DAY - 10 * MINUTE;
+    const phone = await signIn();
+    now += 10 * MINUTE; // ここで、使っていない端末の90日が過ぎる
+    await signOut(phone.accessToken);
+    expect(await count("google_accounts")).toBe(0);
+  });
+
+  it("ほかの利用者の Google のトークンには触らない", async () => {
+    await env.DB.prepare(
+      `INSERT INTO google_accounts
+         (user_id, refresh_token_ciphertext, refresh_token_iv, encryption_key_version, created_at, updated_at)
+       VALUES ('other', 'x', 'x', 1, 0, 0)`,
+    ).run();
+    await createSession(env.DB, { userId: "other", platform: "android", saveAccount: null }, now);
+    await signOut((await signIn()).accessToken);
+    expect(await env.DB.prepare("SELECT user_id FROM google_accounts").first("user_id")).toBe("other");
   });
 
   it("更新と同時に届いても、消えたセッションのトークンは残らない", async () => {
@@ -271,6 +303,54 @@ describe("A3 サインアウト", () => {
     expect(await count("sessions")).toBe(0);
     expect(await count("access_tokens")).toBe(0);
     expect(await count("refresh_tokens")).toBe(0);
+  });
+});
+
+describe("サインアウト以外で最後の端末がなくなったとき", () => {
+  it("使い終わった refreshToken の再使用でセッションを切ったら、Google のトークンも消す", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const s = await signIn();
+    await refreshOk(s.refreshToken);
+    now += 61 * SECOND;
+    await expectExpired(s.refreshToken);
+    expect(await count("google_accounts")).toBe(0);
+    vi.restoreAllMocks();
+  });
+
+  it("90日の期限が切れた refreshToken が届いたら、Google のトークンも消す", async () => {
+    const s = await signIn();
+    now += 90 * DAY;
+    await expectExpired(s.refreshToken);
+    expect(await count("sessions")).toBe(0);
+    expect(await count("google_accounts")).toBe(0);
+  });
+
+  it("届かなくても、ほかの利用者の更新のついでに消す", async () => {
+    await signIn();
+    now += DAY;
+    await env.DB.prepare(
+      `INSERT INTO google_accounts
+         (user_id, refresh_token_ciphertext, refresh_token_iv, encryption_key_version, created_at, updated_at)
+       VALUES ('other', 'x', 'x', 1, 0, 0)`,
+    ).run();
+    const other = await createSession(env.DB, { userId: "other", platform: "android", saveAccount: null }, now);
+    now += 89 * DAY;
+    await refreshOk(other!.refreshToken);
+    expect(await env.DB.prepare("SELECT user_id FROM google_accounts").first("user_id")).toBe("other");
+  });
+});
+
+describe("Google に許可を断られた印があるとき", () => {
+  it("A2 は 401 REAUTH_REQUIRED を返してこの端末のセッションを消し、ほかの端末にも同じ答えを返す", async () => {
+    const phone = await signIn();
+    const tablet = await signIn();
+    await markReauthRequired();
+    const res = await refresh(phone.refreshToken);
+    expectError(res, 401, "REAUTH_REQUIRED");
+    expect(validateResponse(findOperation("authRefresh"), res)).toEqual([]);
+    expect(await count("sessions")).toBe(1);
+    expectError(await refresh(tablet.refreshToken), 401, "REAUTH_REQUIRED");
+    expect(await count("google_accounts")).toBe(0);
   });
 });
 

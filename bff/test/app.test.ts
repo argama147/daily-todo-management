@@ -2,12 +2,13 @@
 // 中身を作ったルート（IMPLEMENTED）だけを例と比べ、残りは「契約の形の 501」を確かめる。
 // 実装フェーズでルートを作ったら、その operationId を IMPLEMENTED に足す。
 import { exports } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OperationId } from "../src/routes";
 import { findOperation, type Fixture, fixtures, validate, validateResponse } from "./contract";
-import { resetDb, seedSession } from "./db";
+import { clearDb, markReauthRequired, resetDb, seedSession } from "./db";
+import { googleError, googleTokens, mockGoogle } from "./google";
 
-const IMPLEMENTED: ReadonlySet<OperationId> = new Set<OperationId>(["authRefresh", "authSignout"]);
+const IMPLEMENTED: ReadonlySet<OperationId> = new Set<OperationId>(["authGoogle", "authRefresh", "authSignout"]);
 
 const ORIGIN = "https://bff.test";
 
@@ -15,20 +16,32 @@ const ACCESS_TOKEN = "at_example_access_0001";
 const REFRESH_TOKEN = "rt_example_refresh_0001";
 
 /** 例のトークンが D1 にどんな状態で入っているか。書いていない例は、使えるセッションがある。 */
-const SEEDS: Readonly<Record<string, "none" | "expired">> = {
+const SEEDS: Readonly<Record<string, "none" | "expired" | "revoked">> = {
+  "authRefresh/401-REAUTH_REQUIRED.json": "revoked",
   "authRefresh/401-SESSION_EXPIRED.json": "none",
   "authSignout/401-UNAUTHENTICATED.json": "expired",
 };
 
-beforeEach(resetDb);
+/** A1 の例で、Google がコードの交換に何を返すか。 */
+const GOOGLE: Readonly<Record<string, () => Response>> = {
+  "authGoogle/200.json": () => googleTokens(),
+  "authGoogle/401-AUTH_CODE_INVALID.json": () => googleError(400, "invalid_grant"),
+  "authGoogle/401-REAUTH_REQUIRED.json": () => googleTokens({ refresh_token: undefined }),
+  "authGoogle/403-SCOPE_MISSING.json": () => googleTokens({ scope: "openid email profile" }),
+};
 
-const seed = (state: "valid" | "expired") =>
-  seedSession({
+beforeEach(resetDb);
+afterEach(() => vi.restoreAllMocks());
+
+const seed = async (state: "valid" | "expired" | "revoked") => {
+  await seedSession({
     accessToken: ACCESS_TOKEN,
     accessExpiresAt: state === "expired" ? 0 : Date.now() + 60_000,
     refreshToken: REFRESH_TOKEN,
     refreshExpiresAt: Date.now() + 60_000,
   });
+  if (state === "revoked") await markReauthRequired();
+};
 
 function toRequest(fixture: Fixture): Request {
   const url = new URL(fixture.request.path, ORIGIN);
@@ -113,6 +126,12 @@ describe("api/fixtures の例と BFF の応答", () => {
     const isUpgrade = fixture.response.status === 426;
 
     beforeEach(async () => {
+      // A1 は、BFF がまだ何も知らない利用者のサインインとして確かめる
+      if (operationId === "authGoogle") {
+        await clearDb();
+        mockGoogle(GOOGLE[path] ?? (() => googleError(500, "unexpected_call")));
+        return;
+      }
       const state = SEEDS[path] ?? "valid";
       if (state !== "none") await seed(state);
     });

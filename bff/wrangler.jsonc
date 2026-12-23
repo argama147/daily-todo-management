@@ -12,6 +12,11 @@
     // これより古い X-App-Version の versionName には 426 UPGRADE_REQUIRED を返す（D11）
     "MIN_APP_VERSION": "1.0.0"
   },
+  // 要る秘密の値の名前だけを書く（値の作り方は README.md「本人が用意する値」）。
+  // これで Env の型ができ、`wrangler dev` が足りない値を知らせる
+  "secrets": {
+    "required": ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_TOKEN_ENCRYPTION_KEY_V1"]
+  },
   "d1_databases": [
     {
       // refresh_token とアプリ用セッションの保管先（R4）。表は migrations/ にある。
