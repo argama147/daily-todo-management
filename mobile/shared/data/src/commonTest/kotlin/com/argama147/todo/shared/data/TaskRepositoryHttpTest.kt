@@ -2,6 +2,7 @@ package com.argama147.todo.shared.data
 
 import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.AppException
+import com.argama147.todo.shared.model.TaskEdit
 import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.network.AuthTokenProvider
 import com.argama147.todo.shared.network.BffApi
