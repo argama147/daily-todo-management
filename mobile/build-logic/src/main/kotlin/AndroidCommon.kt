@@ -17,7 +17,11 @@ internal fun Project.catalogInt(alias: String): Int =
 /** app と core・feature に共通の設定（SDK と Java の版） */
 internal fun Project.configureAndroid(android: CommonExtension) {
     val jdk = catalogInt("jdk")
-    android.compileSdk = catalogInt("android-compileSdk")
+    android.compileSdk {
+        version = release(catalogInt("android-compileSdk")) {
+            minorApiLevel = catalogInt("android-compileSdkMinor")
+        }
+    }
     android.defaultConfig.minSdk = catalogInt("android-minSdk")
     android.compileOptions.sourceCompatibility = JavaVersion.toVersion(jdk)
     android.compileOptions.targetCompatibility = JavaVersion.toVersion(jdk)

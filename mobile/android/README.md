@@ -1,0 +1,80 @@
+# mobile/android — Android アプリ
+
+「今日のタスク」の Android アプリです。画面（Compose）、ViewModel、Hilt での組み立て、Google の認可、通知を受け持ちます。設計の正は [../docs/design.md](../docs/design.md) です。
+
+今あるのは骨組みだけで、起動するとライトかダークの空の画面が出ます。画面は feature ごとに足していきます。
+
+## 中の作り
+
+```mermaid
+flowchart TD
+  app[":app<br/>起動、画面の切り替え"]
+  subgraph feature["feature"]
+    f["signin・tasks・taskdetail<br/>settings・history"]
+  end
+  subgraph core["core"]
+    ds[":core:designsystem<br/>テーマと部品"]
+    di[":core:di<br/>Hilt モジュール"]
+    noti[":core:notification<br/>毎日の通知"]
+    auth[":core:auth<br/>Google 認可、トークンの保管"]
+    test[":core:testing<br/>テスト用のフェイク"]
+  end
+  subgraph shared["mobile/shared"]
+    data[":data"]
+    network[":network"]
+  end
+  app --> f & ds & di & noti
+  f --> ds & data
+  f -. "テストだけ" .-> test
+  di --> auth & data & network
+  noti --> data
+  auth --> network
+  test --> data
+  classDef now stroke:#3b82f6,stroke-width:3px
+  classDef later stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
+  class app,ds,data,network now
+  class f,di,noti,auth,test later
+```
+
+青い枠はコードがあるもの、灰色の点線の枠は依存だけをつないだ空のモジュールです。
+
+| 項目 | 中身 |
+| --- | --- |
+| applicationId | `com.argama147.todaytodo`。Google Play で公開した後は変えられない |
+| パッケージ | `com.argama147.todaytodo` の下に、モジュールの場所をそのまま付ける（`:core:auth` は `com.argama147.todaytodo.core.auth`） |
+| 対応する端末 | Android 9（API 28）以上。最初の版はスマホ縦だけ |
+| 共通ビルド | `com.argama147.todo.shared:data` のように書くと、`../shared` のモジュールに置き換わる |
+
+## 使い方
+
+JDK 21 と Android SDK が要ります。Android Studio では、この `mobile/android` フォルダを開きます。
+
+```bash
+cd mobile/android
+./gradlew build               # 全モジュールのビルド、Lint、テスト
+./gradlew :app:installDebug   # つないだ端末にデバッグ版を入れる
+```
+
+## モジュールの設定
+
+設定は [../build-logic](../build-logic) の convention plugin にまとめ、各モジュールには依存だけを書きます。
+
+| plugin | 使う場所 | まとめていること |
+| --- | --- | --- |
+| `todo.android.application` | app | SDK と Java の版、Compose、Hilt |
+| `todo.android.library` | core | SDK と Java の版、namespace |
+| `todo.android.feature` | feature | `todo.android.library` と `todo.android.junit5` に加えて、Compose、Hilt、lifecycle、Navigation 3、designsystem と共通ビルドの `:data` |
+| `todo.android.junit5` | テストを書くモジュール | JUnit 5、Turbine、Coroutines のテスト部品 |
+
+core のモジュールでテストを書くときは、`todo.android.library` の下に `todo.android.junit5` を足します。
+
+## テーマ
+
+画面は必ず `TodoTheme`（`:core:designsystem`）の中に置き、色は `MaterialTheme.colorScheme` から取ります。
+
+| 端末 | 配色 |
+| --- | --- |
+| Android 12 以上 | 端末の壁紙から作った配色（Material You） |
+| Android 11 以前 | Web版のアイコンの緑から作った配色（`Color.kt`） |
+
+ライトとダークは、どちらも端末の設定に合わせて切り替わります。`TodoTheme(dynamicColor = false)` にすると、どの端末でも緑の配色になります。端末で見た目が変わらないので、スクリーンショットのテスト（I4）に向いています。

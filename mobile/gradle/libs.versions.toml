@@ -2,6 +2,7 @@
 # Kotlin・Gradle・AGP は Kotlin 公式の対応表の範囲でそろえる（mobile/docs/design.md「version catalog」）。
 [versions]
 android-compileSdk = "37"
+android-compileSdkMinor = "1" # mobile/android だけ。Compose 1.13 が 37.1 以上を求める
 android-minSdk = "28" # Android 9（Q10）
 android-targetSdk = "37"
 jdk = "21"

@@ -485,7 +485,7 @@ shared 側の各モジュールに共通の group（com.argama147.todo.shared）
 | Gradle | 9.7.0 | Kotlin 2.4.21 の対応表（7.6.3〜9.7.0）の上限 |
 | AGP | 9.3.1 | 同じ対応表（8.5.2〜9.3.1）の上限。Gradle 9.5.0 以上が要る |
 | JDK | 21 | ビルドに使う JDK と、出力するバイトコードの版 |
-| compileSdk・targetSdk / minSdk | 37 / 28 | 37 は AGP 9.3 が対応する上限。28 は Android 9（Q10） |
+| compileSdk / targetSdk / minSdk | 37 / 37 / 28 | android ビルドの compileSdk だけは 37.1（Compose 1.13 が求め、AGP 9.3.1 が対応する上限）。28 は Android 9（Q10） |
 | Coroutines | 1.11.0 | 最新の安定版 |
 | kotlinx-serialization | 1.13.0 | 最新の安定版 |
 | kotlinx-datetime | 0.9.1 | 最新の安定版。Instant は kotlin.time.Instant を使う |

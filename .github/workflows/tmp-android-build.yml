@@ -22,6 +22,10 @@ jobs:
         with: { distribution: temurin, java-version: "21", cache: gradle, cache-dependency-path: "mobile/**/*.gradle.kts\nmobile/gradle/libs.versions.toml" }
       - name: build
         run: ./gradlew build --continue --console=plain
+      - name: AGP の API
+        if: failure()
+        run: |
+          j=$(find ~/.gradle -name 'gradle-api-9.3.1.jar' | head -1); javap -cp "$j" com.android.build.api.dsl.CommonExtension | grep -i sdk | sed 's/^/API /'
       - name: 依存
         if: always()
         run: |
