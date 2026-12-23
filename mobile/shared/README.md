@@ -2,7 +2,7 @@
 
 Android アプリが使う Model 層です。画面を知らないもの（モデル、並べ分け、BFF との通信、Repository）だけを置きます。設計の正は [../docs/design.md](../docs/design.md) です。
 
-今は `:model` にタスクのモデルと並べ分け（M2）、フィルターセットと通知の計算（M5）、`:network` に BFF との通信（M3）、`:data` に一覧の保存と更新（M4）があります。
+今は `:model` にタスクのモデルと並べ分け（M2）、フィルターセット・通知・操作履歴の計算（M5）、`:network` に BFF との通信（M3）、`:data` に一覧の保存と更新（M4）があります。
 
 ## 中の作り
 
@@ -12,7 +12,7 @@ flowchart LR
   subgraph shared["mobile/shared"]
     data[":data<br/>一覧の保存と更新（M4）"]
     network[":network<br/>BFF との通信（M3）"]
-    model[":model<br/>モデル・並べ分け（M2）<br/>フィルターセット・通知の計算（M5）"]
+    model[":model<br/>モデル・並べ分け（M2）<br/>フィルターセット・通知・<br/>操作履歴の計算（M5）"]
   end
   logic["mobile/build-logic<br/>todo.kmp.library"]
   catalog["mobile/gradle/<br/>libs.versions.toml"]
@@ -84,6 +84,28 @@ DueNotifications.of(lists, tasks, filterSets.selected, today, timeZone).forEach 
 | `TaskFilterSets` | すべてのセットと選択中のもの。変えると新しい値が返るので、それを端末に保存する |
 | `TaskFilterSet.isValidName` | 名前の入力欄の確認に使う。合わない名前を `create`・`renamed` に渡すと例外になる |
 | `DueNotification` | 区分、件数、先頭5件のタイトル、タップで開くタブ |
+
+## 操作履歴の使い方
+
+決まりは [design.md の「操作履歴と取り消しの決まり」](../docs/design.md#操作履歴と取り消しの決まり)にあります。
+
+```kotlin
+// 操作が成功したら残す。値が変わらない変更と並べ替えは null になる
+TaskOperation.of(before, edit)?.let { history = history.add(TaskHistoryItem.of(before, it, clock.now())) }
+
+when (val plan = item.planUndo(snapshot.lists, snapshot.tasks)) {
+    is UndoPlan.Edit -> repository.editTask(item.taskId, plan.edit)
+    is UndoPlan.Move -> repository.moveTask(item.taskId, plan.previousId, plan.destinationListId)
+    UndoPlan.AlreadyUndone -> …                                    // 送らずに history.remove(item.id)
+    UndoPlan.TargetMissing, UndoPlan.NotUndoable -> …              // 戻せないと知らせる
+}
+```
+
+| 使うもの | 中身 |
+| --- | --- |
+| `TaskOperation.of` / `ofMove` | 1項目の変更と、別のリストへの移動から、履歴に残す操作を作る。操作する前のタスクを渡す |
+| `TaskOperation.canUndo` | 取り消しのボタンを出すか。追加と削除は false |
+| `TaskHistory` | 最新20件。変えると新しい値が返るので、それを端末に保存する |
 
 ## BFF との通信の使い方
 

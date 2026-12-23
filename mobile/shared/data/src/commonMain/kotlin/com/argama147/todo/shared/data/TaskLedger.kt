@@ -1,6 +1,7 @@
 package com.argama147.todo.shared.data
 
 import com.argama147.todo.shared.model.Task
+import com.argama147.todo.shared.model.TaskEdit
 import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskList
 import com.argama147.todo.shared.model.TaskListId

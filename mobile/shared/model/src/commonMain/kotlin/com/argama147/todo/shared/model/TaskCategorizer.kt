@@ -115,7 +115,7 @@ object TaskCategorizer {
      * position は同じ親の中でしか比べられないので、親が手元にないサブタスクは最後に回す。
      * 同じ position のときは ID で決め、取得のたびに順番が変わらないようにする。
      */
-    private val ManualOrder: Comparator<Task> =
+    internal val ManualOrder: Comparator<Task> =
         compareBy({ it.parentId != null }, { it.position }, { it.id.value })
 
     /** 期限なしは最後。同じ期限のものは、渡した順（手動順）のまま残る（sortedWith は安定ソート） */

@@ -6,7 +6,7 @@
 
 ## 作業の流れ
 
-BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）は終わりました。今は BFF の中身（B1〜B5）と、共通ビルドに残った計算（M5）を進め、Android アプリの骨組みはドメインとパッケージ名が決まりしだい始めます。
+BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）、残っていた計算（M5）は終わりました。今は BFF の中身（B1〜B5）を進め、Android アプリの骨組みはドメインとパッケージ名が決まりしだい始めます。
 
 ```mermaid
 flowchart LR
@@ -20,7 +20,7 @@ flowchart LR
   M2["M2 並べ分け<br/>済み"]
   M3["M3 BFFとの通信<br/>済み"]
   M4["M4 一覧の保存と更新<br/>済み"]
-  M5["M5 期限順・フィルター・<br/>通知・取り消しの計算"]
+  M5["M5 期限順・フィルター・<br/>通知・取り消しの計算<br/>済み"]
   B["B1〜B5<br/>BFFの中身"]
   dom["ドメインと<br/>パッケージ名（R2）"]
   I2a["I2-android<br/>アプリの骨組み"]
@@ -45,8 +45,8 @@ flowchart LR
   classDef claude stroke:#3b82f6,stroke-width:3px
   classDef you stroke:#d97706,stroke-width:3px
   classDef wait stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
-  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3,M4 fin
-  class B,M5 claude
+  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3,M4,M5 fin
+  class B claude
   class dom,H1w,H you
   class I2a,I3,I4,I5,chk wait
 ```
@@ -79,7 +79,7 @@ flowchart LR
 | M5-1 | 期限順・フィルターセット・通知の計算 | リストごとの期限順、フィルターセットの型と適用、区分ごとの通知の中身 | 決まりがテストで通る | spec, mobile |
 | M5-2 | 操作履歴と取り消しの計算 | 履歴の型（最新20件）、取り消せるかと逆操作の計算 | 決まりがテストで通る | spec, mobile |
 
-M5 は、design.md で `:model` に置くと決めたのに M1〜M4 に入っていなかった計算です。2026-12-23 に足しました。これがそろうと、設定と操作履歴の Repository を作れます。
+M5 は、design.md で `:model` に置くと決めたのに M1〜M4 に入っていなかった計算です。2026-12-23 に足しました。これがそろったので、設定と操作履歴の Repository を作れます。
 
 ## 作業一覧
 
