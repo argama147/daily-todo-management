@@ -1,0 +1,24 @@
+# 確認用の一時ワークフロー。PR を出す前に消す
+name: 一時確認 mobile/android
+on:
+  push:
+    branches: [feature/mobile-android-skeleton]
+permissions:
+  contents: read
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Google Maven の版
+        run: |
+          for a in androidx/compose/compose-bom androidx/activity/activity-compose androidx/core/core-ktx \
+            androidx/lifecycle/lifecycle-runtime-compose androidx/lifecycle/lifecycle-viewmodel-navigation3 \
+            androidx/navigation3/navigation3-runtime androidx/navigation3/navigation3-ui \
+            androidx/navigation/navigation-compose androidx/hilt/hilt-lifecycle-viewmodel-compose \
+            com/google/android/gms/play-services-auth androidx/work/work-runtime androidx/compose/material3/material3; do
+            echo "VER $a: $(curl -sSf https://dl.google.com/dl/android/maven2/$a/maven-metadata.xml | grep -o '<version>[^<]*' | sed 's/<version>//' | tail -14 | tr '\n' ' ')"
+          done
+          bom=$(curl -sSf https://dl.google.com/dl/android/maven2/androidx/compose/compose-bom/maven-metadata.xml | grep -o '<release>[^<]*' | sed 's/<release>//')
+          echo "VER bom release $bom"
+          curl -sSf https://dl.google.com/dl/android/maven2/androidx/compose/compose-bom/$bom/compose-bom-$bom.pom | grep -A2 -E '<artifactId>(material3|ui|foundation|material3-adaptive)</artifactId>' | sed 's/^/VER /'
