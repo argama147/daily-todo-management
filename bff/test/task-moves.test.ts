@@ -192,11 +192,11 @@ describe("T5 の制限", () => {
   });
 
   it.each([
-    ["ない", () => undefined, "gone"],
-    ["削除済み", () => Response.json(rawTask("t", { deleted: true })), "t"],
-    ["割り当てタスク（D12）", () => Response.json(rawTask("t", { assignmentInfo: { surfaceType: "DOCUMENT" } })), "t"],
-  ] as const)("動かすタスクが%sなら 404 で、動かさない", async (_name, respond, taskId) => {
-    const { requests } = google({ intercept: () => respond() });
+    ["ない", "gone", {}],
+    ["削除済み", "t", { deleted: true }],
+    ["割り当てタスク（D12）", "t", { assignmentInfo: { surfaceType: "DOCUMENT" } }],
+  ])("動かすタスクが%sなら 404 で、動かさない", async (_name, taskId, t) => {
+    const { requests } = google({ t });
     expect(await send("moveTask", {}, { taskId })).toMatchObject({
       status: 404,
       body: { error: { code: "NOT_FOUND", message: "task not found" } },
