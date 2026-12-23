@@ -15,6 +15,7 @@
 | [../api/README.md](../api/README.md) | API 契約の正（`api/openapi.yaml`）と、要求・応答の JSON 例、区分の共通テストケース |
 | [docs/implementation-prep.md](docs/implementation-prep.md) | 実装準備フェーズの工程（作業 I0〜I8、先に始める B1〜B5・M1〜M5、本人の準備 H1〜H3、順番と完了条件）。R1〜R6 の決定 |
 | [shared/README.md](shared/README.md) | 共通ビルドの中の作りとビルドの仕方 |
+| [android/README.md](android/README.md) | Android アプリの中の作りとビルドの仕方 |
 
 文書と食い違う実装をしない。仕様や契約を変える必要が出たら、PR の中で決めずに作業を止め、仕様Issueと文書に戻して本人に聞く。
 
@@ -24,6 +25,7 @@
 | --- | --- |
 | 置き場所 | 同じリポジトリの `mobile/`。BFF は `bff/`、契約は `api/`（P1） |
 | 構成 | `mobile/shared`（KMP: model・network・data）と `mobile/android`（11モジュール）の2つの Gradle ビルド。依存は android → shared の一方向だけ |
+| アプリの名前 | applicationId と android 側のパッケージは `com.argama147.todaytodo`（R2）。shared 側は `com.argama147.todo.shared` |
 | 技術 | Kotlin、Compose（Material 3）、Hilt は Android 側だけ、Ktor、kotlinx-datetime、DataStore ＋ Tink、WorkManager。minSdk 28、スマホ縦のみ |
 | BFF | 最初から Cloudflare に作り、モバイルが先に使う（P11）。モバイルは `/api/v1` だけを使う。Web版の `/api/tasks` は変えない（D1） |
 | API 契約 | `api/openapi.yaml`（OpenAPI 3.1）が正。TypeScript の型は生成、Kotlin の DTO は手書きして `api/fixtures/` の共通 JSON 例で照合する（D13） |

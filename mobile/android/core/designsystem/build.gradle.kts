@@ -1,6 +1,6 @@
 plugins {
     id("todo.android.library")
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.kotlin.compose)
 }
 
 android {

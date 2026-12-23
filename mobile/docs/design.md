@@ -485,7 +485,7 @@ shared 側の各モジュールに共通の group（com.argama147.todo.shared）
 | Gradle | 9.7.0 | Kotlin 2.4.21 の対応表（7.6.3〜9.7.0）の上限 |
 | AGP | 9.3.1 | 同じ対応表（8.5.2〜9.3.1）の上限。Gradle 9.5.0 以上が要る |
 | JDK | 21 | ビルドに使う JDK と、出力するバイトコードの版 |
-| compileSdk / minSdk | 37 / 28 | 37 は AGP 9.3 が対応する上限。28 は Android 9（Q10） |
+| compileSdk・targetSdk / minSdk | 37 / 28 | 37 は AGP 9.3 が対応する上限。28 は Android 9（Q10） |
 | Coroutines | 1.11.0 | 最新の安定版 |
 | kotlinx-serialization | 1.13.0 | 最新の安定版 |
 | kotlinx-datetime | 0.9.1 | 最新の安定版。Instant は kotlin.time.Instant を使う |
@@ -495,11 +495,22 @@ shared 側の各モジュールに共通の group（com.argama147.todo.shared）
 
 対応表は Kotlin 公式の [Compatibility guide for Kotlin Multiplatform](https://kotlinlang.org/docs/multiplatform/multiplatform-compatibility-guide.html) です。Kotlin・Gradle・AGP は1つだけ上げず、この表の範囲で一緒に上げます。
 
-まだ入れていないものは、使う作業で catalog に足します。
+Android だけで使うものは、アプリの骨組みを作った 2026-12-24 に Google Maven と Maven Central で確かめました。
 
-| 足すもの | 足す作業 |
-| --- | --- |
-| Hilt、KSP、Compose BOM、lifecycle、Navigation、Play services auth、ktor-client-okhttp | I2-android（アプリの骨組み） |
+| 部品 | 版 | 使う場所と、選んだ理由 |
+| --- | --- | --- |
+| Compose BOM | 2026.12.00 | material3 は 1.5.0、ui と foundation は 1.13.1 になる |
+| Activity | 1.13.1 | app。最新の安定版 |
+| Lifecycle | 2.11.1 | feature と app。最新の安定版 |
+| Navigation 3 | 1.2.2 | 画面の切り替え。戻る順番を app が自分のリストとして持てるので、「画面遷移は app がまとめ、feature は入口だけを公開する」形に合う。Compose 専用に作り直された新しい部品で、従来の Navigation Compose は使わない |
+| Hilt / KSP | 2.61 / 2.3.16 | 最新の安定版。Kotlin 2.4.21・AGP 9.3.1 との組み合わせはビルドで確かめた |
+| androidx.hilt | 1.4.0 | feature の hiltViewModel()。最新の安定版 |
+| Play services auth | 22.0.0 | core:auth の Google 認可。最新の安定版 |
+| ktor-client-okhttp | 3.6.3 | core:di。Ktor とそろえる |
+| JUnit 5 | 5.14.5 | ユニットテスト。6 系も出ているが、端末で動かすテストに Android 15 以上が要るので 5 系にする |
+| android-junit5 プラグイン | 2.0.2 | 最新の安定版 |
+
+Tink と WorkManager は、使う作業（サインイン、通知）で catalog に足します。
 
 ### 依存方向
 
@@ -526,23 +537,26 @@ flowchart TD
     smodel[":shared:model"]
   end
   appm --> features
+  appm --> cds
   appm --> cdi
   appm --> cnotif
   features --> cds
   features --> sdata
   cdi --> cauth
   cdi --> sdata
+  cdi --> snet
   cnotif --> sdata
   cauth --> snet
   sdata --> snet
   sdata --> smodel
   snet --> smodel
-  ctest -. "テストだけ" .-> features
+  features -. "テストだけ" .-> ctest
+  ctest --> sdata
 ```
 
 依存は android ビルドから shared ビルドへの一方向だけです。
 
-矢印は「上の段が下の段に依存する」を表します。具体的には、app は feature と core:di と core:notification、feature は core:designsystem と shared:data、core:di は core:auth と shared:data、core:notification は shared:data（毎日の取得と通知の計算）、core:auth は shared:network（AuthTokenProvider を実装するため）に依存します。shared 側から android 側を参照することはありません。
+矢印は「上の段が下の段に依存する」を表します。具体的には、app は feature と core:designsystem（アプリ全体のテーマを付けるため）と core:di と core:notification、feature は core:designsystem と shared:data、core:di は core:auth と shared:data と shared:network（BffApi を作るため）、core:notification は shared:data（毎日の取得と通知の計算）、core:auth は shared:network（AuthTokenProvider を実装するため）に依存します。core:testing は shared:data に依存し、feature のテストだけが使います。shared 側から android 側を参照することはありません。
 
 ## 設計判断とトレードオフ
 
@@ -590,4 +604,4 @@ flowchart TD
 
 1. この構成案で進めてよいかを決める
 2. BFF の API 契約（エンドポイントとJSON）を先に文書化する（済み、D1〜D13 決定）。リストと未整列タスクの取得、tasks.move、並べ替え、セッションの発行を含める
-3. 空のプロジェクト（2つの Gradle ビルド、version catalog、convention plugin）を作り、ビルドが通るところまで確認する。shared は 2026-12-23 に作成。android はドメインとパッケージ名が決まってから作り、ここで Google Maven 上の残りのライブラリ版を確定する
+3. 空のプロジェクト（2つの Gradle ビルド、version catalog、convention plugin）を作り、ビルドが通るところまで確認する。shared は 2026-12-23、android は 2026-12-24 に作成（済み）

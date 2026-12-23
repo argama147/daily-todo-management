@@ -8,7 +8,7 @@ Android アプリが使う Model 層です。画面を知らないもの（モ�
 
 ```mermaid
 flowchart LR
-  app["mobile/android<br/>（これから作る）"]
+  app["mobile/android<br/>Android アプリ"]
   subgraph shared["mobile/shared"]
     data[":data<br/>一覧の保存と更新（M4）"]
     network[":network<br/>BFF との通信（M3）"]
@@ -16,18 +16,16 @@ flowchart LR
   end
   logic["mobile/build-logic<br/>todo.kmp.library"]
   catalog["mobile/gradle/<br/>libs.versions.toml"]
-  app -.-> data
+  app --> data & network
   data --> network --> model
   data --> model
   logic -. "3モジュールの設定" .-> shared
   catalog -. "版" .-> logic
   classDef now stroke:#3b82f6,stroke-width:3px
-  classDef later stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
-  class data,network,model,logic,catalog now
-  class app later
+  class data,network,model now
 ```
 
-青い枠は今あるもの、灰色の点線の枠はこれから作るものです。
+青い枠が共通ビルドの3モジュールです。
 
 | 項目 | 中身 |
 | --- | --- |

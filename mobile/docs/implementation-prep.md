@@ -2,11 +2,11 @@
 
 > Claude Doc「今日のタスク モバイル版 実装準備フェーズの工程」から 2026-12-18 に移した版です。これからはこのファイルを正にして、変更は Pull Request で行います。
 
-実装準備は、作業を9つ（I0〜I8）に分け、ラベルを足すI0のほかは、1つの作業を1つの仕様Issueと1つのDraft PRで進めます。土台は mobile/docs/ の4文書（spec・design・api-contract・process）です。このフェーズでは空の骨組み・契約の初版・CIをそろえて「実装を始められる状態」にします。ただし、ドメインを待たずに進められる BFF と共通ビルドの中身は、2026-12-22 の決定で先に始めます。
+実装準備は、作業を9つ（I0〜I8）に分け、ラベルを足すI0のほかは、1つの作業を1つの仕様Issueと1つのDraft PRで進めます。土台は mobile/docs/ の4文書（spec・design・api-contract・process）です。このフェーズでは空の骨組み・契約の初版・CIをそろえて「実装を始められる状態」にします。ただし、ドメインを待たずに進められる BFF と共通ビルドの中身は、2026-12-22 の決定で先に始めました。
 
 ## 作業の流れ
 
-BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）、残っていた計算（M5）は終わりました。今は BFF の中身（B1〜B5）を進め、Android アプリの骨組みはドメインとパッケージ名が決まりしだい始めます。
+BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）、残っていた計算（M5）は終わりました。ドメインとパッケージ名が 2026-12-24 までに決まり、Android アプリの骨組み（I2-android）もできました。今は BFF の中身（B1〜B5）と、I3・I4 を進められます。
 
 ```mermaid
 flowchart LR
@@ -22,8 +22,8 @@ flowchart LR
   M4["M4 一覧の保存と更新<br/>済み"]
   M5["M5 期限順・フィルター・<br/>通知・取り消しの計算<br/>済み"]
   B["B1〜B5<br/>BFFの中身"]
-  dom["ドメインと<br/>パッケージ名（R2）"]
-  I2a["I2-android<br/>アプリの骨組み"]
+  dom["ドメインと<br/>パッケージ名（R2）<br/>決定"]
+  I2a["I2-android<br/>アプリの骨組み<br/>済み"]
   I3["I3 ktlint・detekt"]
   I4["I4 テストの枠<br/>Roborazzi"]
   I5["I5 モバイルのCI<br/>Androidの分を足す"]
@@ -45,13 +45,13 @@ flowchart LR
   classDef claude stroke:#3b82f6,stroke-width:3px
   classDef you stroke:#d97706,stroke-width:3px
   classDef wait stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
-  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3,M4,M5 fin
-  class B claude
-  class dom,H1w,H you
-  class I2a,I3,I4,I5,chk wait
+  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3,M4,M5,dom,I2a fin
+  class B,I3,I4 claude
+  class H1w,H you
+  class I5,chk wait
 ```
 
-緑の枠は終わった作業、青い枠はClaudeが今進められる作業、オレンジの枠はアーガマさんがする準備、灰色の点線の枠はその準備を待つ作業です。矢印は「左が終わったら右を始める」を表します。
+緑の枠は終わった作業と決まったこと、青い枠はClaudeが今進められる作業、オレンジの枠はアーガマさんがする準備、灰色の点線の枠は前の作業や準備を待つ作業です。矢印は「左が終わったら右を始める」を表します。
 
 ### 2026-12-22 に変えた順番
 
@@ -131,7 +131,7 @@ Google Play Console の登録と署名鍵は、テスト〜リリースのフェ
 | 番号 | 決めること | 案 | 推奨 | 推奨の理由 | 効く作業 | 状態 |
 | --- | --- | --- | --- | --- | --- | --- |
 | R1 | 作業の分け方・順番・完了条件 | この文書のとおり（I0〜I8、H1〜H3） / 分け方を変える | この文書のとおり | 1つの仕様Issueを1つの Draft PR で済む大きさにそろえてあり、#162 を待つ作業とそれ以外を分けてある | すべて | 決定（2026-12-17、このとおり） |
-| R2 | アプリのパッケージ名（applicationId） | `io.github.argama147.todo` / `io.github.argama147.dailytodo` / 持っているドメインを使う | `io.github.argama147.todo` | 推奨を出した時点の shared の group（今は `com.argama147.todo.shared`）とそろう。Google Play で公開した後は変えられず、OAuth の Android クライアントにも登録する | I2、H1 | 保留（2026-12-17、自分のドメインを使う。I2-android に入る前にドメインとパッケージ名を決める） |
+| R2 | アプリのパッケージ名（applicationId） | `io.github.argama147.todo` / `io.github.argama147.dailytodo` / 持っているドメインを使う | `io.github.argama147.todo` | 推奨を出した時点の shared の group（今は `com.argama147.todo.shared`）とそろう。Google Play で公開した後は変えられず、OAuth の Android クライアントにも登録する | I2、H1 | 決定（2026-12-24、`com.argama147.todaytodo`。自分のドメイン argama147.com から作った名前） |
 | R3 | BFF のフレームワーク | Hono / 素の Workers（fetch ハンドラー） / itty-router | Hono | 認証や CORS のミドルウェアがそろい、Workers のテストでも使いやすい。契約は openapi.yaml が正（D13）なので、Hono の OpenAPI 生成機能は使わない | I6 | 決定（2026-12-17、Hono） |
 | R4 | Google の refresh\_token とアプリ用セッションの保管先（設定の同期も同じ場所） | D1（SQL） / KV / Durable Objects | D1 | refreshToken は使うたびに替わる（D2）ので、古いものをすぐ無効にしたい。KV は他の拠点に反映されるまで60秒以上かかることがあり、ずれの間に古い refreshToken が通るおそれがある（[How KV works](https://developers.cloudflare.com/kv/concepts/how-kv-works/)）。設定の同期（Q5）も表にしやすい | I6、H2 | 決定（2026-12-17、D1） |
 | R5 | BFF と契約の CI を作るか（P7 は「CI はモバイルだけ」） | 作る（I7） / 作らずローカルで確かめる | 作る | BFF はモバイル版のために作るので、P7 が外した Web版の lint・build とは別物。契約と BFF のずれを PR のたびに見つけられる。デプロイは入れない | I7、H3 | 決定（2026-12-18、作る。デプロイは入れない） |
@@ -139,7 +139,13 @@ Google Play Console の登録と署名鍵は、テスト〜リリースのフェ
 
 答えが来たら「状態」を決定に書き換え、日付を残します。
 
-R2 は自分のドメインから作る名前にするため保留中です。ドメインの選び方と費用は Claude Doc「今日のタスク モバイル版 自分のドメインを使うための手引き」にあり、I2-android に入る前にドメインとパッケージ名を決めます。共通ビルドの中で使う名前（group とパッケージ）は applicationId とは別で、登録中のドメインに合わせて `com.argama147.todo.shared` にしました（2026-12-23）。利用者には見えず、後からでも変えられます。
+R2 は、自分のドメイン argama147.com（2026-12-23 に登録）から作る名前に決まりました。名前は3つあり、公開後に変えられないのは applicationId だけです。
+
+| 名前 | 値 | 使う場所 | 後から変えられるか |
+| --- | --- | --- | --- |
+| applicationId | `com.argama147.todaytodo` | Google Play、端末、OAuth の Android クライアント（H1） | Google Play で公開した後は変えられない |
+| Android アプリのパッケージ | `com.argama147.todaytodo` と、その下の `core.…`・`feature.…` | `mobile/android` のコード | 変えられる |
+| 共通ビルドの group とパッケージ | `com.argama147.todo.shared` | `mobile/shared` のコード | 変えられる。利用者には見えない |
 
 ## 着手時に Claude が確かめて決めること
 
@@ -148,7 +154,7 @@ R2 は自分のドメインから作る名前にするため保留中です。�
 | 作業 | 決めるもの | 今の案 |
 | --- | --- | --- |
 | I2-shared | Gradle、AGP、Kotlin、JDK と共通ビルドのライブラリの版 | 決めた（2026-12-23）。design.md の「version catalog」 |
-| I2-android | KSP、Hilt、Compose BOM などの版 | Google Maven の版を確定する。Kotlin 2.5 へは Hilt・KSP の対応を確かめてから |
+| I2-android | KSP、Hilt、Compose BOM などの版 | 決めた（2026-12-24）。design.md の「version catalog」 |
 | I3 | ktlint の入れ方、detekt の版 | Gradle プラグインで build-logic から全モジュールに当てる |
 | I4 | Roborazzi の実行方法、画像の置き場所 | JVM 上（Robolectric）で動かし、基準画像はリポジトリに入れる |
 | I1 | OpenAPI の構文チェックの道具 | Redocly CLI か Spectral |
