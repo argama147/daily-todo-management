@@ -2,7 +2,7 @@
 
 Android アプリが使う Model 層です。画面を知らないもの（モデル、並べ分け、BFF との通信、Repository）だけを置きます。設計の正は [../docs/design.md](../docs/design.md) です。
 
-今は `:model` にタスクのモデルと並べ分け（M2）、フィルターセット・通知・操作履歴の計算（M5）、`:network` に BFF との通信（M3）、`:data` に一覧の保存と更新（M4）があります。
+今は `:model` にタスクのモデルと並べ分け（M2）、フィルターセット・通知・操作履歴の計算（M5）、`:network` に BFF との通信（M3）、`:data` に一覧の保存と更新（M4）、設定と操作履歴の保存（M6）があります。
 
 ## 中の作り
 
@@ -10,7 +10,7 @@ Android アプリが使う Model 層です。画面を知らないもの（モ�
 flowchart LR
   app["mobile/android<br/>（これから作る）"]
   subgraph shared["mobile/shared"]
-    data[":data<br/>一覧の保存と更新（M4）"]
+    data[":data<br/>一覧の保存と更新（M4）<br/>設定と操作履歴の保存（M6）"]
     network[":network<br/>BFF との通信（M3）"]
     model[":model<br/>モデル・並べ分け（M2）<br/>フィルターセット・通知・<br/>操作履歴の計算（M5）"]
   end
@@ -90,22 +90,39 @@ DueNotifications.of(lists, tasks, filterSets.selected, today, timeZone).forEach 
 決まりは [design.md の「操作履歴と取り消しの決まり」](../docs/design.md#操作履歴と取り消しの決まり)にあります。
 
 ```kotlin
-// 操作が成功したら残す。値が変わらない変更と並べ替えは null になる
-TaskOperation.of(before, edit)?.let { history = history.add(TaskHistoryItem.of(before, it, clock.now())) }
+val historyRepository: HistoryRepository = taskRepository            // 同じもの。操作は自動で履歴に残る
 
-when (val plan = item.planUndo(snapshot.lists, snapshot.tasks)) {
-    is UndoPlan.Edit -> repository.editTask(item.taskId, plan.edit)
-    is UndoPlan.Move -> repository.moveTask(item.taskId, plan.previousId, plan.destinationListId)
-    UndoPlan.AlreadyUndone -> …                                    // 送らずに history.remove(item.id)
-    UndoPlan.TargetMissing, UndoPlan.NotUndoable -> …              // 戻せないと知らせる
-}
+historyRepository.history.collect { history -> … }                   // 新しい順。最新20件
+historyRepository.undo(item.id).onFailure { … }                      // 成功したら履歴から外れる
 ```
 
 | 使うもの | 中身 |
 | --- | --- |
-| `TaskOperation.of` / `ofMove` | 1項目の変更と、別のリストへの移動から、履歴に残す操作を作る。操作する前のタスクを渡す |
+| `TaskHistoryItem` | 時刻、操作したときのタイトル、操作。`operation` で前と後の値が分かる |
 | `TaskOperation.canUndo` | 取り消しのボタンを出すか。追加と削除は false |
-| `TaskHistory` | 最新20件。変えると新しい値が返るので、それを端末に保存する |
+| `undo` の失敗 | `NotFound` は、タスクか戻す先のリストがもうない。履歴には残る |
+
+## 設定の使い方
+
+決まりは [design.md の「設定の保存の決まり」](../docs/design.md#設定の保存の決まり)にあります。
+
+```kotlin
+val settingsRepository = SettingsRepository(                         // アプリの中で1つだけ作る
+    filePath = File(context.filesDir, "settings.preferences_pb").path,
+    scope = applicationScope,
+)
+
+settingsRepository.switchUser(api.signIn(code).id)                   // サインインしたら、一覧を出す前に呼ぶ
+
+settingsRepository.settings.collect { settings -> … }
+settingsRepository.update { it.copy(viewMode = ViewMode.BY_LIST) }.onFailure { … }
+```
+
+| 使うもの | 中身 |
+| --- | --- |
+| `AppSettings.dueTabs` / `dueTab` | 期限別で出す区分と、開くタブ |
+| `AppSettings.listTab` | リスト別で開くタブ。フィルターセットで絞ったリストを渡す |
+| `AppSettings.filterSets` / `sortOrders` | 並べ分けにそのまま渡す |
 
 ## BFF との通信の使い方
 
@@ -154,7 +171,7 @@ repository.editTask(taskId, TaskEdit.Completion(true)).onFailure { … }   // �
 | `TaskSnapshot.tasks` / `lists` | `TaskCategorizer` にそのまま渡す |
 | `TaskSnapshot.savingTaskIds` | 応答を待っているタスク |
 | `TaskSnapshot.undoableDeletes` | 取り消せる削除。ここにある間だけ「元に戻す」を出し、押されたら `undoDelete` を呼ぶ |
-| `sendPendingDeletes` → `BffApi.signOut` → `clear` | サインアウトの順番。`clear` はサインインの直前にも必ず呼ぶ |
+| `sendPendingDeletes` → `BffApi.signOut` → `clear` | サインアウトの順番。`clear` は操作履歴も消す。`clear` はサインインの直前にも必ず呼ぶ |
 
 `:network` は公開していないので、`BffApi` を作るモジュール（`:core:di`）は `:network` にも依存させます。
 

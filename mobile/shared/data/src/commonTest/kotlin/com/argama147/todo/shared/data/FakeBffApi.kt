@@ -2,6 +2,7 @@ package com.argama147.todo.shared.data
 
 import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.AppException
+import com.argama147.todo.shared.model.TaskHistory
 import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskListId
 import com.argama147.todo.shared.network.BffApi
@@ -144,6 +145,7 @@ internal fun taskDto(id: String, listId: TaskListId = FARM, title: String = id, 
 
 /** DataStore の代わり。保存した回数も分かる */
 internal class InMemoryTaskCache(var saved: CachedTasks? = null) : TaskCache {
+    var savedHistory = TaskHistory()
     var failOnClear = false
 
     override suspend fun load(): CachedTasks? = saved
@@ -152,8 +154,15 @@ internal class InMemoryTaskCache(var saved: CachedTasks? = null) : TaskCache {
         saved = tasks
     }
 
+    override suspend fun loadHistory(): TaskHistory = savedHistory
+
+    override suspend fun saveHistory(history: TaskHistory) {
+        savedHistory = history
+    }
+
     override suspend fun clear() {
         check(!failOnClear) { "消せない" }
         saved = null
+        savedHistory = TaskHistory()
     }
 }

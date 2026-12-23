@@ -4,9 +4,14 @@ import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.AppException
 import com.argama147.todo.shared.model.Task
 import com.argama147.todo.shared.model.TaskEdit
+import com.argama147.todo.shared.model.TaskHistory
+import com.argama147.todo.shared.model.TaskHistoryItem
+import com.argama147.todo.shared.model.TaskHistoryItemId
 import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskListId
+import com.argama147.todo.shared.model.TaskOperation
 import com.argama147.todo.shared.model.TaskStatus
+import com.argama147.todo.shared.model.UndoPlan
 import com.argama147.todo.shared.network.BffApi
 import com.argama147.todo.shared.network.CreateTaskRequest
 import com.argama147.todo.shared.network.FieldChange
@@ -71,6 +76,9 @@ internal class DefaultTaskRepository(
 
     override val snapshot: StateFlow<TaskSnapshot?> = MappedStateFlow(ledger) { it.toSnapshot() }
 
+    override val history: StateFlow<TaskHistory>
+        field = MutableStateFlow(TaskHistory())
+
     /** 操作の受け付けと [clear] を1つずつにする。消した後の一覧に、前の人の操作が紛れ込まない */
     private val sessionMutex = Mutex()
 
@@ -101,29 +109,44 @@ internal class DefaultTaskRepository(
         )
         return submit(TaskChange(draft.id, ChangeAction.Insert(draft))) {
             api.createTask(listId, CreateTaskRequest(title, notes, due)).toModel()
+                .also { record(it, TaskOperation.Create) }
         }
     }
 
     override suspend fun editTask(taskId: TaskId, edit: TaskEdit): Result<Task> =
+        edit(taskId, edit) { before -> record(before, TaskOperation.of(before, edit)) }
+
+    /** [onAccepted] には、BFF が受け付ける直前のタスクを渡す */
+    private suspend fun edit(taskId: TaskId, edit: TaskEdit, onAccepted: (before: Task) -> Unit): Result<Task> =
         submit(TaskChange(taskId, ChangeAction.Edit(edit, clock.now()))) { change ->
             val task = currentTask(change)
-            api.updateTask(task.listId, task.id, edit.toRequest()).toModel()
+            api.updateTask(task.listId, task.id, edit.toRequest()).toModel().also { onAccepted(task) }
         }
 
     override suspend fun moveTask(
         taskId: TaskId,
         previousId: TaskId?,
         destinationListId: TaskListId?,
+    ): Result<Task> = move(taskId, previousId, destinationListId) { before, tasksBefore ->
+        record(before, TaskOperation.ofMove(before, destinationListId, tasksBefore))
+    }
+
+    private suspend fun move(
+        taskId: TaskId,
+        previousId: TaskId?,
+        destinationListId: TaskListId?,
+        onAccepted: (before: Task, tasksBefore: List<Task>) -> Unit,
     ): Result<Task> =
         submit(TaskChange(taskId, ChangeAction.Move(previousId, destinationListId))) { change ->
             val task = currentTask(change)
+            val tasksBefore = ledger.value.confirmedTasks
             // 待っている間に、仮の ID が本物に替わっていることがある
             val move = change.action as ChangeAction.Move
             api.moveTask(
                 task.listId,
                 task.id,
                 MoveTaskRequest(move.previousId, move.destinationListId.takeIf { it != task.listId }),
-            ).toModel()
+            ).toModel().also { onAccepted(task, tasksBefore) }
         }
 
     override suspend fun deleteTask(taskId: TaskId): Result<DeleteOutcome> {
@@ -136,6 +159,30 @@ internal class DefaultTaskRepository(
             .lastOrNull { it.taskId == taskId && it.phase == ChangePhase.UNDOABLE }
             ?.shouldSend?.complete(false)
             ?: false
+
+    override suspend fun undo(id: TaskHistoryItemId): Result<Unit> {
+        sessionMutex.withLock { session.restored.join() }
+        // 続けて2回押されたときなど、もう外れていれば済んでいる
+        val item = history.value.items.find { it.id == id } ?: return Result.success(Unit)
+        val forget = { history.update { it.remove(id) } }
+        // 応答待ちの操作は失敗するかもしれないので、BFF が受け付けたところまでの一覧で決める
+        val plan = item.planUndo(ledger.value.fetched?.lists.orEmpty(), ledger.value.confirmedTasks)
+        return when (plan) {
+            is UndoPlan.Edit -> edit(item.taskId, plan.edit) { forget() }.map { }
+            is UndoPlan.Move ->
+                move(item.taskId, plan.previousId, plan.destinationListId) { _, _ -> forget() }.map { }
+            UndoPlan.AlreadyUndone -> Result.success(forget())
+            UndoPlan.TargetMissing -> Result.failure(AppException(AppError.NotFound))
+            // 画面は取り消しのボタンを出さないので、ここには来ない
+            UndoPlan.NotUndoable -> Result.failure(AppException(AppError.InvalidArgument(field = null)))
+        }
+    }
+
+    /** BFF が受け付けた操作を残す。null は残さない操作 */
+    private fun record(task: Task, operation: TaskOperation?) {
+        if (operation == null) return
+        history.update { it.add(TaskHistoryItem.of(task, operation, clock.now())) }
+    }
 
     override suspend fun sendPendingDeletes() {
         val deletes = sessionMutex.withLock {
@@ -151,7 +198,8 @@ internal class DefaultTaskRepository(
         sessionMutex.withLock {
             session.job.cancelAndJoin()
             ledger.value = TaskLedger()
-            // ここで失敗したら新しい Session を作らない。残った一覧を読み込まず、操作も受け付けない
+            history.value = TaskHistory()
+            // ここで失敗したら新しい Session を作らない。残ったものを読み込まず、操作も受け付けない
             cache.clear()
             session = Session()
         }
@@ -180,7 +228,10 @@ internal class DefaultTaskRepository(
             earlier.forEach { it.done.join() }
             // もう消えていれば、頼まれたとおりになっている
             val taskId = (ledger.value.find(change) ?: change).taskId
-            ledger.value.confirmedTask(taskId)?.let { api.deleteTask(it.listId, it.id) }
+            ledger.value.confirmedTask(taskId)?.let {
+                api.deleteTask(it.listId, it.id)
+                record(it, TaskOperation.Delete)
+            }
             ledger.update { it.applied(change, result = null) }
             DeleteOutcome.DELETED
         }.onFailure { ledger.update { it.remove(change) } }
@@ -210,6 +261,7 @@ internal class DefaultTaskRepository(
 
         /** 前回の一覧を出し終えるまで。操作も取得もこれを待つ */
         val restored: Job = sessionScope.launch {
+            history.value = cache.loadHistory()
             val cached = cache.load()
             if (cached != null) {
                 ledger.update { it.copy(fetched = cached.fetched) }
@@ -223,6 +275,7 @@ internal class DefaultTaskRepository(
             sessionScope.launch {
                 ledger.map { it.toCache() }.filterNotNull().distinctUntilChanged().collect(cache::save)
             }
+            sessionScope.launch { history.collect(cache::saveHistory) }
         }
 
         fun <T> start(
