@@ -2,7 +2,7 @@
 
 Android アプリが使う Model 層です。画面を知らないもの（モデル、並べ分け、BFF との通信、Repository）だけを置きます。設計の正は [../docs/design.md](../docs/design.md) です。
 
-今は `:model` にタスクのモデルと並べ分け（M2）があります。`:network` と `:data` は骨組みの段階で、依存とプラグインがつながっていることを確かめる最小のコードとテストだけです。中身は M3 と M4（[../docs/implementation-prep.md](../docs/implementation-prep.md)）で作ります。
+今は `:model` にタスクのモデルと並べ分け（M2）、`:network` に BFF との通信（M3）があります。`:data` は骨組みの段階で、中身は M4（[../docs/implementation-prep.md](../docs/implementation-prep.md)）で作ります。
 
 ## 中の作り
 
@@ -62,6 +62,31 @@ val listGroups = TaskCategorizer.groupByList(lists, tasks)                  // �
 | `DueGroup.category` / `tasks` / `count` | 区分、並べたタスク、タブの件数 |
 | `ListGroup.activeTasks` | 未完了のタスク。`ListedTask.depth` が字下げの深さ |
 | `ListGroup.completedTasks` / `count` | 完了したタスク、タブの件数（未完了だけ） |
+
+## BFF との通信の使い方
+
+`BffApi`（`:network`）を、HTTP エンジンとトークンの保存先を渡して1つだけ作ります。401 のときの更新などの決まりは [design.md の「BFF との通信の決まり」](../docs/design.md#bff-との通信の決まり)にあります。
+
+```kotlin
+val api = BffApi(
+    engine = OkHttp.create(),                                       // Android 側で用意する
+    config = BffConfig(baseUrl = "https://…", appVersion = "1.0.0+1"),
+    tokenProvider = encryptedTokenStore,                            // AuthTokenProvider の実装
+)
+
+val snapshot = api.getSnapshot(completedMin = startOfToday)
+val tasks = snapshot.tasks.map { it.toModel() }
+
+api.updateTask(listId, taskId, UpdateTaskRequest(due = FieldChange.To(null)))   // 期限を消す。ほかは変えない
+```
+
+| 使うもの | 中身 |
+| --- | --- |
+| `BffApi` | A1 サインイン、A3 サインアウト、T1〜T6。A2（更新）は中で呼ぶ |
+| `AuthTokenProvider` | トークンの保存先。`load`・`save`・`clear` を Android 側で実装する |
+| `AppException.error` | 失敗の理由（`AppError`）。`isRetryable` で、そのままやり直せるかが分かる |
+
+`api/fixtures/` に JSON 例を足すと、`FixtureContractTest` がそのまま照合の対象にします。
 
 ## CI
 

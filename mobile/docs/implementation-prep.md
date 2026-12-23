@@ -6,7 +6,7 @@
 
 ## 作業の流れ
 
-BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）は終わりました。今は BFF の中身（B1〜B5）と共通ビルドの残りの中身（M3・M4）を並行で進め、Android アプリの骨組みはドメインとパッケージ名が決まりしだい始めます。
+BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）は終わりました。今は BFF の中身（B1〜B5）と共通ビルドの残りの中身（M4）を並行で進め、Android アプリの骨組みはドメインとパッケージ名が決まりしだい始めます。
 
 ```mermaid
 flowchart LR
@@ -18,7 +18,8 @@ flowchart LR
   I2s["I2-shared（M1）<br/>共通ビルドの骨組み<br/>済み"]
   I5s["I5-shared<br/>共通ビルドのCI<br/>済み"]
   M2["M2 並べ分け<br/>済み"]
-  M["M3・M4<br/>共通ビルドの中身"]
+  M3["M3 BFFとの通信<br/>済み"]
+  M4["M4 Repository"]
   B["B1〜B5<br/>BFFの中身"]
   dom["ドメインと<br/>パッケージ名（R2）"]
   I2a["I2-android<br/>アプリの骨組み"]
@@ -33,18 +34,18 @@ flowchart LR
   I1 --> I6 --> I7
   I6 --> B --> chk
   H1w --> chk
-  I2s --> I5s --> M2 --> M
+  I2s --> I5s --> M2 --> M3 --> M4
   I2s --> I2a
   dom --> I2a
   I2a --> I3 & I4 --> I5 --> done
   I5s --> I5
-  M & chk & H & I7 & I8 --> done
+  M4 & chk & H & I7 & I8 --> done
   classDef fin stroke:#16a34a,stroke-width:2px
   classDef claude stroke:#3b82f6,stroke-width:3px
   classDef you stroke:#d97706,stroke-width:3px
   classDef wait stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
-  class I0,I1,I6,I7,I8,I2s,I5s,M2 fin
-  class M,B claude
+  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3 fin
+  class M4,B claude
   class dom,H1w,H you
   class I2a,I3,I4,I5,chk wait
 ```
