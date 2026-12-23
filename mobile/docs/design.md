@@ -261,55 +261,43 @@ include(
 )
 ```
 
-shared 側の各モジュールに共通の group（例: io.github.argama147.todo.shared）を付けると、android 側は implementation("io.github.argama147.todo.shared:data") と書くだけで Gradle が included build のプロジェクトに置き換えます。カタログは各ビルドの gradle/ 直下に置かないので、既定の libs との衝突は起きません。
+shared 側の各モジュールに共通の group（com.argama147.todo.shared）を付けると、android 側は implementation("com.argama147.todo.shared:data") と書くだけで Gradle が included build のプロジェクトに置き換えます。カタログは各ビルドの gradle/ 直下に置かないので、既定の libs との衝突は起きません。
 
 ### convention plugin
 
 | plugin | 使う場所 | 中身 |
 | --- | --- | --- |
-| todo.kmp.library | shared の3モジュール | KMP プラグイン、com.android.kotlin.multiplatform.library、jvm ターゲット、commonTest の依存 |
+| todo.kmp.library | shared の3モジュール | KMP プラグイン、kotlinx-serialization のプラグイン、com.android.kotlin.multiplatform.library（minSdk 28）、jvm ターゲット、commonTest の kotlin-test、共通の group |
 | todo.android.application | app | Android アプリ、Compose、Hilt、KSP、minSdk 28 |
 | todo.android.feature | feature 配下 | Android ライブラリ、Compose、Hilt、lifecycle、designsystem と shared:data への依存 |
 | todo.android.library | core 配下 | Android ライブラリの共通設定 |
 | todo.android.junit5 | Android のユニットテスト | android-junit5 プラグイン、JUnit 5、Turbine |
 
-### version catalog（抽粋）
+### version catalog
 
-2026-12-11 に Maven Central で確認した最新の安定版です。Google Maven のライブラリ（AGP、Compose BOM、DataStore、lifecycle、Navigation、Play services auth）はこの環境から確認できなかったので、空のプロジェクトを作るときに確定します。
+正は [mobile/gradle/libs.versions.toml](../gradle/libs.versions.toml) です。共通ビルドの骨組みを作った 2026-12-23 に、公式の配布元と対応表で確かめて次の版にしました。
 
-```toml
-[versions]
-kotlin = "2.4.21"              # 2.5.0 も出ているが、Hilt・KSP の対応を確かめてから上げる
-ksp = "2.3.15"
-coroutines = "1.11.0"
-serialization = "1.13.0"
-datetime = "0.8.0"            # Instant は kotlin.time.Instant を使う
-ktor = "3.6.2"
-hilt = "2.61"
-turbine = "1.2.1"
-android-minSdk = "28"          # Android 9（Q10）
+| 部品 | 版 | 選んだ理由 |
+| --- | --- | --- |
+| Kotlin | 2.4.21 | 2.5.0 も出ているが、Hilt・KSP の対応を確かめてから上げる |
+| Gradle | 9.7.0 | Kotlin 2.4.21 の対応表（7.6.3〜9.7.0）の上限 |
+| AGP | 9.3.1 | 同じ対応表（8.5.2〜9.3.1）の上限。Gradle 9.5.0 以上が要る |
+| JDK | 21 | ビルドに使う JDK と、出力するバイトコードの版 |
+| compileSdk / minSdk | 37 / 28 | 37 は AGP 9.3 が対応する上限。28 は Android 9（Q10） |
+| Coroutines | 1.11.0 | 最新の安定版 |
+| kotlinx-serialization | 1.13.0 | 最新の安定版 |
+| kotlinx-datetime | 0.9.1 | 最新の安定版。Instant は kotlin.time.Instant を使う |
+| Ktor | 3.6.3 | 最新の安定版 |
 
-[libraries]
-ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
-ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
-ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
-ktor-client-auth = { module = "io.ktor:ktor-client-auth", version.ref = "ktor" }
-ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
-ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
-kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
-kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
-kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
-hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
-hilt-compiler = { module = "com.google.dagger:hilt-compiler", version.ref = "hilt" }
-turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
+対応表は Kotlin 公式の [Compatibility guide for Kotlin Multiplatform](https://kotlinlang.org/docs/multiplatform/multiplatform-compatibility-guide.html) です。Kotlin・Gradle・AGP は1つだけ上げず、この表の範囲で一緒に上げます。
 
-[plugins]
-kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
-kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
-kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
-ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
-hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
-```
+まだ入れていないものは、使う作業で catalog に足します。
+
+| 足すもの | 足す作業 |
+| --- | --- |
+| ktor-client-auth | M3（BFF との通信） |
+| Turbine、DataStore（または Room） | M4（Repository） |
+| Hilt、KSP、Compose BOM、lifecycle、Navigation、Play services auth、ktor-client-okhttp | I2-android（アプリの骨組み） |
 
 ### 依存方向
 
@@ -389,4 +377,4 @@ flowchart TD
 
 1. この構成案で進めてよいかを決める
 2. BFF の API 契約（エンドポイントとJSON）を先に文書化する（済み、D1〜D13 決定）。リストと未整列タスクの取得、tasks.move、並べ替え、セッションの発行を含める
-3. 空のプロジェクト（2つの Gradle ビルド、version catalog、convention plugin）を作り、ビルドが通るところまで確認する。ここで Google Maven 上のライブラリ版を確定する
+3. 空のプロジェクト（2つの Gradle ビルド、version catalog、convention plugin）を作り、ビルドが通るところまで確認する。shared は 2026-12-23 に作成。android はドメインとパッケージ名が決まってから作り、ここで Google Maven 上の残りのライブラリ版を確定する

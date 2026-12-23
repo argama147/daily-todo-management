@@ -1,0 +1,28 @@
+# mobile/shared と mobile/android（これから作る）の2つのビルドで使う version catalog。
+# Kotlin・Gradle・AGP は Kotlin 公式の対応表の範囲でそろえる（mobile/docs/design.md「version catalog」）。
+[versions]
+android-compileSdk = "37"
+android-minSdk = "28" # Android 9（Q10）
+jdk = "21"
+
+agp = "9.3.1"
+kotlin = "2.4.21"
+coroutines = "1.11.0"
+datetime = "0.9.1"
+ktor = "3.6.3"
+serialization = "1.13.0"
+
+[libraries]
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
+ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+
+# build-logic が convention plugin の中で使う Gradle プラグイン
+gradlePlugin-android = { module = "com.android.tools.build:gradle", version.ref = "agp" }
+gradlePlugin-kotlin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+gradlePlugin-kotlin-serialization = { module = "org.jetbrains.kotlin:kotlin-serialization", version.ref = "kotlin" }
