@@ -38,7 +38,11 @@ export interface paths {
         /**
          * A2 セッションの更新
          * @description refreshToken を渡して新しい accessToken と refreshToken を受け取ります。
-         *     refreshToken は毎回新しくなり（寿命90日）、渡した古いものは使えなくなります（D2）。
+         *     refreshToken は毎回新しくなり（寿命90日）、渡した古いものは使い終わりになります（D2）。
+         *
+         *     使い終わった refreshToken がもう一度届いたときは、次のようにします（N3）。
+         *     - 60秒以内: 応答が届かなかったとみて、また新しい組を返します。前に返した組とは別の値です。
+         *     - 60秒を過ぎた: 401 SESSION_EXPIRED を返し、その端末のセッションを切ります。ほかの端末には影響しません。
          */
         post: operations["authRefresh"];
         delete?: never;
@@ -58,7 +62,7 @@ export interface paths {
         put?: never;
         /**
          * A3 サインアウト
-         * @description このセッションを BFF から消します。Google の許可は取り消しません（D3）。
+         * @description このセッションを BFF から消します。Google の許可は取り消さず（D3）、ほかの端末はサインインしたままです（N2）。
          *     ボディは送りません。
          */
         post: operations["authSignout"];

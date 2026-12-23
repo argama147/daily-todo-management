@@ -14,11 +14,12 @@
   },
   "d1_databases": [
     {
-      // refresh_token とアプリ用セッションの保管先（R4）。表は実装フェーズで作る。
+      // refresh_token とアプリ用セッションの保管先（R4）。表は migrations/ にある。
       // database_id は H2 で本人が `wrangler d1 create daily-todo-bff` を実行してから書き換える。
       // 手元の `wrangler dev` とテストはこの仮の ID のまま、ローカルの D1 で動く。
       "binding": "DB",
       "database_name": "daily-todo-bff",
+      "migrations_dir": "migrations",
       "database_id": "00000000-0000-0000-0000-000000000000"
     }
   ]
