@@ -38,18 +38,55 @@ jobs:
       issues: read
       id-token: write # Claude GitHub App の認証（OIDC）に必要
       actions: read # CI の結果を読む
+      checks: read # gh pr checks で CI のチェックの結果を読む
+      statuses: read # gh pr checks でコミットの状態を読む
     steps:
       # checkout は v5 にとどめる。v6 以降だと push が読み取りだけのトークンで行われて 403 になる
       # （argama147/OthelloJosekiMasterImpl の Issue #6 で確かめた）
+      # fetch-depth: 0 で履歴をすべて取る（git log・blame・main との diff で確認できるように。
+      # アクション自身は PR で 20 コミット、新しいブランチで 1 コミットしか取らない）
       - name: Checkout
         uses: actions/checkout@v5
         with:
-          fetch-depth: 1
+          fetch-depth: 0
+
+      # Web 版（ルート）と BFF（bff/）の npm に使う Node（ci.yml と同じ 22）。
+      # BFF の CI（bff.yml）は bff/.node-version の版で動くので、ここでの結果と違うことがある
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            bff/package-lock.json
+
+      # モバイル版の共通ビルド（mobile/shared）に使う JDK 21 と Gradle（mobile.yml と同じ版）
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
       - name: Run Claude Code
         uses: anthropics/claude-code-action@v1
+        # gh はこのジョブの読み取りだけのトークンで動かす（PR・Issue・CI の結果を読むだけ）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WRANGLER_SEND_METRICS: "false" # bff.yml と同じ
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           additional_permissions: |
             actions: read
+          # Claude Code が実行してよいコマンド（2026-12-24 アーガマが「両方足す」と決定）
+          # ビルド・テスト（CI と同じもの）:
+          #   Web 版（ルート、ci.yml）: npm ci、npm run lint、npx tsc --noEmit、npm run build
+          #   BFF（bff/、bff.yml）: npm --prefix bff の ci・run gen:types・run typecheck・test
+          #   モバイル版（mobile/shared、mobile.yml）: mobile/shared/gradlew -p mobile/shared build
+          # 確認（読むだけ）: git の status・diff・log・show・blame、gh の pr view・diff・checks・list、issue view・list、run list・view
+          # git の commit・push は claude-code-action が自分の仕組みで行う。マージ・クローズ・編集・gh api は許さない
           claude_args: |
-            --append-system-prompt "必ず日本語で回答・コメント・PRの作成を行ってください。PR本文は .github/PULL_REQUEST_TEMPLATE/impl.md の形に従い、タイトルは日本語で簡潔に、本文に実装内容・変更ファイル・テスト手順を日本語で書いてください。関連Issueは必ず Closes #xxx の形で書いてください。PR は Draft で出し、main へ直接 push せず、マージもしないでください。"
+            --append-system-prompt "必ず日本語で回答・コメント・PRの作成を行ってください。PR本文は .github/PULL_REQUEST_TEMPLATE/impl.md の形に従い、タイトルは日本語で簡潔に、本文に実装内容・変更ファイル・テスト手順を日本語で書いてください。関連Issueは必ず Closes #xxx の形で書いてください。PR は Draft で出し、main へ直接 push せず、マージもしないでください。bff/ の npm は npm --prefix bff で、mobile/shared の Gradle は mobile/shared/gradlew -p mobile/shared で、リポジトリのルートから実行してください。"
+            --allowedTools "Bash(npm ci),Bash(npm run lint *),Bash(npx tsc --noEmit *),Bash(npm run build *),Bash(npm --prefix bff ci),Bash(npm --prefix bff run gen:types *),Bash(npm --prefix bff run typecheck *),Bash(npm --prefix bff test *),Bash(mobile/shared/gradlew -p mobile/shared *),Bash(git status *),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git blame *),Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr checks *),Bash(gh pr list *),Bash(gh issue view *),Bash(gh issue list *),Bash(gh run list *),Bash(gh run view *)"
