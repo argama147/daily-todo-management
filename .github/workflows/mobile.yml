@@ -51,9 +51,10 @@ jobs:
           changed="$(git diff --name-only "$base" HEAD)"
           echo "変わったファイル:"
           echo "$changed"
-          # api/ は、共通ビルドのテストが api/fixtures/ の例を読むため（M2・M3）。文書（.md）だけの変更は除く
+          # api/ は、共通ビルドのテストが api/fixtures/ の例を読むため（M2・M3）。config/ と .editorconfig は
+          # detekt と ktlint の決まり（I3）。文書（.md）だけの変更は除く
           if echo "$changed" | grep -vE '\.md$' \
-            | grep -E '^(mobile/(shared|build-logic|gradle)/|api/|\.github/workflows/mobile\.yml$)'; then
+            | grep -E '^(mobile/(shared|build-logic|gradle|config)/|mobile/\.editorconfig$|api/|\.github/workflows/mobile\.yml$)'; then
             echo "shared=true" >> "$GITHUB_OUTPUT"
           else
             echo "shared=false" >> "$GITHUB_OUTPUT"

@@ -51,7 +51,8 @@ JDK 21 と Android SDK が要ります。Android Studio では、この `mobile/
 
 ```bash
 cd mobile/android
-./gradlew build               # 全モジュールのビルド、Lint、テスト
+./gradlew build               # 全モジュールのビルド、Lint、テスト、書式と静的解析
+./gradlew ktlintFormat        # 書式を直す
 ./gradlew :app:installDebug   # つないだ端末にデバッグ版を入れる
 ```
 
@@ -61,6 +62,7 @@ cd mobile/android
 
 | plugin | 使う場所 | まとめていること |
 | --- | --- | --- |
+| `todo.kotlin.lint` | 全モジュール（下の `application` と `library` が付ける） | ktlint と detekt |
 | `todo.android.application` | app | SDK と Java の版、Compose、Hilt |
 | `todo.android.library` | core | SDK と Java の版、namespace |
 | `todo.android.feature` | feature | `todo.android.library` と `todo.android.junit5` に加えて、Compose、Hilt、lifecycle、Navigation 3、designsystem と共通ビルドの `:data` |

@@ -41,14 +41,14 @@ jobs:
         run: ./gradlew ktlintCheck detekt --console=plain -q
       - name: 違反を置く
         run: |
-          put() { mkdir -p "$1"; printf 'package planted\n\nfun planted( a: Int ): Int {\n    try {\n        return a\n    } catch (e: Exception) {\n        return 12345\n    }\n}\n' > "$1/Planted.kt"; }
+          put() { mkdir -p "$1"; printf "// $1\npackage planted\n\nfun planted( a: Int ): Int {\n    try {\n        return a\n    } catch (e: Exception) {\n        return 12345\n    }\n}\n" > "$1/Planted.kt"; }
           if [ "${{ matrix.dir }}" = shared ]; then
             for s in commonMain commonTest jvmMain jvmTest androidMain; do put model/src/$s/kotlin/planted; done
           else
             for m in app core/designsystem core/auth feature/tasks; do put $m/src/main/kotlin/planted; put $m/src/test/kotlin/planted; put $m/src/debug/kotlin/planted; done
             put app/src/androidTest/kotlin/planted
           fi
-          for f in */build.gradle.kts */*/build.gradle.kts; do [ -f "$f" ] && printf 'val  planted = 1\n' >> "$f"; done; true
+          for f in */build.gradle.kts */*/build.gradle.kts; do [ -f "$f" ] && printf "// $f\nval  planted = 1\n" >> "$f"; done; true
       - name: 見つかったもの
         run: |
           ./gradlew ktlintCheck --continue --console=plain > /tmp/k.log 2>&1 && echo "::error::ktlint が通ってしまった"
@@ -61,8 +61,6 @@ jobs:
           git checkout -q . && git clean -fdq .
           ./gradlew ktlintCheck detekt --console=plain -q
           sed -i 's/max_line_length = 120/max_line_length = 60/' ../.editorconfig
-          printf '\ncomplexity:\n  TooManyFunctions:\n    allowedFunctionsPerObject: 0\n' > /dev/null
-          sed -i 's/excludeGuardClauses: true/max: 0/' ../config/detekt/detekt.yml
+          sed -i 's/excludeGuardClauses: true/max: 0/; s/ignoreAnnotated: .*/active: true/' ../config/detekt/detekt.yml
           ./gradlew ktlintCheck --continue --console=plain > /tmp/k.log 2>&1 && echo "::error::.editorconfig を変えても調べ直さない" || echo "ktlint は調べ直した"
-          ./gradlew detekt --continue --console=plain > /tmp/d.log 2>&1 && echo "detekt は落ちない（${{ matrix.dir }} に return のある関数がなければ正しい）" || echo "detekt は調べ直した"
-          grep -E '^> Task.*(ktlint|detekt)' /tmp/k.log /tmp/d.log | head -40
+          ./gradlew detekt --continue --console=plain > /tmp/d.log 2>&1 && echo "::error::detekt.yml を変えても調べ直さない" || echo "detekt は調べ直した"

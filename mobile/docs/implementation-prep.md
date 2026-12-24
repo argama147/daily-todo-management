@@ -6,7 +6,7 @@
 
 ## 作業の流れ
 
-BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）、残っていた計算（M5）、設定と操作履歴の保存（M6）、BFF の中身（B1〜B5）は終わりました。ドメインとパッケージ名が 2026-12-24 までに決まり、Android アプリの骨組み（I2-android）もできました。今は I3 と I4 を進められます。BFF は、H1 の Web クライアントができたら本物の Google で確かめます。
+BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）、残っていた計算（M5）、設定と操作履歴の保存（M6）、BFF の中身（B1〜B5）は終わりました。ドメインとパッケージ名が 2026-12-24 までに決まり、Android アプリの骨組み（I2-android）と、書式と静的解析（I3）もできました。次は I4 です。BFF は、H1 の Web クライアントができたら本物の Google で確かめます。
 
 ```mermaid
 flowchart LR
@@ -25,7 +25,7 @@ flowchart LR
   B["B1〜B5<br/>BFFの中身<br/>済み"]
   dom["ドメインと<br/>パッケージ名（R2）<br/>決定"]
   I2a["I2-android<br/>アプリの骨組み<br/>済み"]
-  I3["I3 ktlint・detekt"]
+  I3["I3 ktlint・detekt<br/>済み"]
   I4["I4 テストの枠<br/>Roborazzi"]
   I5["I5 モバイルのCI<br/>Androidの分を足す"]
   H1w["H1 BFF用の<br/>Webクライアント"]
@@ -46,8 +46,8 @@ flowchart LR
   classDef claude stroke:#3b82f6,stroke-width:3px
   classDef you stroke:#d97706,stroke-width:3px
   classDef wait stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
-  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3,M4,M5,M6,B,dom,I2a fin
-  class I3,I4 claude
+  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3,M4,M5,M6,B,dom,I2a,I3 fin
+  class I4 claude
   class H1w,H you
   class I5,chk wait
 ```
@@ -157,7 +157,7 @@ R2 は、自分のドメイン argama147.com（2026-12-23 に登録）から作�
 | --- | --- | --- |
 | I2-shared | Gradle、AGP、Kotlin、JDK と共通ビルドのライブラリの版 | 決めた（2026-12-23）。design.md の「version catalog」 |
 | I2-android | KSP、Hilt、Compose BOM などの版 | 決めた（2026-12-24）。design.md の「version catalog」 |
-| I3 | ktlint の入れ方、detekt の版 | Gradle プラグインで build-logic から全モジュールに当てる |
+| I3 | ktlint の入れ方、detekt の版 | 決めた（2026-12-24）。build-logic の `todo.kotlin.lint` で全モジュールに当てる。版は design.md の「version catalog」 |
 | I4 | Roborazzi の実行方法、画像の置き場所 | JVM 上（Robolectric）で動かし、基準画像はリポジトリに入れる |
 | I1 | OpenAPI の構文チェックの道具 | Redocly CLI か Spectral |
 | I6 | TypeScript の型生成、テストの道具、Node の版 | openapi-typescript、Vitest と Workers 用の実行環境 |
