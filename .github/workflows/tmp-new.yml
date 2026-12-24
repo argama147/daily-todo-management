@@ -1,0 +1,13 @@
+name: tmp new
+on:
+  push:
+    branches: [fix/mobile-ci-main-cancel]
+permissions: {}
+concurrency:
+  group: tmp-new-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep 75
