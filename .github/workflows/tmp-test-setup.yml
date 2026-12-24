@@ -9,42 +9,6 @@ concurrency:
   group: tmp-test-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  record:
-    # 基準画像を作る。作った画像はコミットに入れる
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults: { run: { working-directory: mobile/android } }
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with: { distribution: temurin, java-version: "21", cache: gradle }
-      - run: ./gradlew :core:testing:testDebugUnitTest :core:designsystem:recordRoborazziDebug --continue --console=plain
-      - if: always()
-        run: |
-          git status --short .
-          python3 - <<'P'
-          import glob, xml.etree.ElementTree as E
-          for f in glob.glob('**/build/test-results/**/*.xml', recursive=True):
-              r=E.parse(f).getroot(); print(r.get('name'), 'tests', r.get('tests'), 'failures', r.get('failures'), 'errors', r.get('errors'), 'skipped', r.get('skipped'), r.get('time'))
-          P
-      - name: 画像を写す
-        run: |
-          for f in core/designsystem/src/test/screenshots/*.png; do echo "IMG $(basename $f) $(sha256sum $f | cut -c1-16)"; base64 -w 3000 $f | sed "s#^#B64 $(basename $f) #"; done
-      - name: 同じ見た目なら照合が通る
-        run: ./gradlew :core:designsystem:verifyRoborazziDebug --console=plain | tail -5
-      - name: 色を変えると落ちる
-        run: |
-          sed -i 's/primary = Color(0xFF276A49)/primary = Color(0xFF274A6A)/' core/designsystem/src/main/kotlin/com/argama147/todaytodo/core/designsystem/Color.kt
-          ./gradlew :core:designsystem:check --continue --console=plain > /tmp/v.log 2>&1 && echo "::error::色を変えても通った" || echo "OK 色を変えたら落ちた"
-          grep -E 'Test.*FAILED|Assertion|AssertionError|roborazzi.*png' /tmp/v.log | head
-          find . -path '*build/outputs/roborazzi*' -name '*.png'
-          git checkout -q core/designsystem/src/main
-      - name: 基準画像だけを変えても落ちる
-        run: |
-          ./gradlew :core:designsystem:verifyRoborazziDebug --console=plain -q
-          cp core/designsystem/src/test/screenshots/todo_theme_dark.png core/designsystem/src/test/screenshots/todo_theme_light.png
-          ./gradlew :core:designsystem:verifyRoborazziDebug --console=plain > /tmp/v.log 2>&1 && echo "::error::基準画像を変えても通った（前の結果を使い回した）" || echo "OK 基準画像を変えたら落ちた"
-          grep -E '^> Task.*(test|oborazzi)' /tmp/v.log
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 25

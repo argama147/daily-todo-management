@@ -101,7 +101,7 @@ flowchart LR
 | ViewModel、フェイク | `:core:testing` の `FakeTaskRepositoryTest` | `todo.android.junit5`（feature には付いている） |
 | 画面の見た目 | `:core:designsystem` の `TodoThemeScreenshotTest` | `todo.android.screenshot` を足す |
 
-`@Test` は、ViewModel のテストでは `org.junit.jupiter.api.Test`、スクリーンショットのテストでは `org.junit.Test` です。Robolectric の安定版が JUnit 5 に対応していないためで、取り違えるとテストが失敗します。
+`@Test` は、ViewModel のテストでは `org.junit.jupiter.api.Test`、スクリーンショットのテストでは `org.junit.Test` です。Robolectric の安定版が JUnit 5 に対応していないためで、取り違えると正しく動きません。
 
 ### ViewModel のテスト
 
