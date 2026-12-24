@@ -141,3 +141,26 @@ class TasksScreenshotTest {
 3. 見た目をわざと変えたときは、もう一度作り直してコミットする
 
 端末の大きさ、言語、Android の版は [../config/robolectric/robolectric.properties](../config/robolectric/robolectric.properties) で決めています。今の基準画像は GitHub Actions（Linux）で作りました。初めて動かすときは、Robolectric が Android の部品を Maven Central から取るので時間がかかります。
+
+## CI
+
+PR と main への push で、[モバイル CI](../../.github/workflows/mobile.yml) が同じ `./gradlew build` を動かします。
+
+```mermaid
+flowchart LR
+  ev["PR・main への push"] --> ch{"アプリか、アプリが使う<br/>ファイルの変更があるか"}
+  ch -->|"ある"| b["./gradlew build<br/>ビルド、テスト、Lint、<br/>ktlint、detekt、照合"]
+  ch -->|"ない・文書だけ"| skip["飛ばす"]
+  b & skip --> res["モバイル CI 結果"]
+  b -->|"見た目が違う"| cm["差分画像を<br/>PR のコメントに出す"]
+```
+
+| 変わったファイル | 共通ビルド | アプリ |
+| --- | --- | --- |
+| `mobile/shared/`、`mobile/build-logic/`、`mobile/gradle/`、`mobile/config/`、`mobile/.editorconfig`、`mobile.yml` | 動く | 動く |
+| `mobile/android/` | 飛ばす | 動く |
+| `api/` | 動く | 飛ばす |
+| Web版、BFF、文書（`.md`）だけ | 飛ばす | 飛ばす |
+
+- **差分画像のコメント**: PR に1つだけ書き、push のたびに書き換えます。直ると「差分はなくなりました」に変わります。画像はブランチではなく、PR ごとの専用の ref（`refs/screenshot-diffs/pr-番号`）に置くので、ブランチの一覧には出ません
+- **落ちたとき**: 実行結果のページの Artifacts にある `android-reports` に、テスト・Lint・ktlint・detekt の詳しい結果が7日間残ります

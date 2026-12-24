@@ -6,7 +6,7 @@
 
 ## 作業の流れ
 
-BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）、残っていた計算（M5）、設定と操作履歴の保存（M6）、BFF の中身（B1〜B5）は終わりました。ドメインとパッケージ名が 2026-12-24 までに決まり、Android アプリの骨組み（I2-android）、書式と静的解析（I3）、テストの枠（I4）もできました。次は I5 です。BFF は、H1 の Web クライアントができたら本物の Google で確かめます。
+BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）、残っていた計算（M5）、設定と操作履歴の保存（M6）、BFF の中身（B1〜B5）は終わりました。ドメインとパッケージ名が 2026-12-24 までに決まり、Android アプリの骨組み（I2-android）、書式と静的解析（I3）、テストの枠（I4）、アプリの分の CI（I5）もできました。残りは、H3（必須チェックの設定）と、実装フェーズで最初に作る仕様Issueの候補を並べることです。BFF は、H1 の Web クライアントができたら本物の Google で確かめます。
 
 ```mermaid
 flowchart LR
@@ -27,7 +27,7 @@ flowchart LR
   I2a["I2-android<br/>アプリの骨組み<br/>済み"]
   I3["I3 ktlint・detekt<br/>済み"]
   I4["I4 テストの枠<br/>Roborazzi<br/>済み"]
-  I5["I5 モバイルのCI<br/>Androidの分を足す"]
+  I5["I5 モバイルのCI<br/>Androidの分<br/>済み"]
   H1w["H1 BFF用の<br/>Webクライアント"]
   chk["本物のGoogleで確認"]
   H["H1の残り・H2・H3"]
@@ -43,16 +43,14 @@ flowchart LR
   I5s --> I5
   M6 & chk & H & I7 & I8 --> done
   classDef fin stroke:#16a34a,stroke-width:2px
-  classDef claude stroke:#3b82f6,stroke-width:3px
   classDef you stroke:#d97706,stroke-width:3px
   classDef wait stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
-  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3,M4,M5,M6,B,dom,I2a,I3,I4 fin
-  class I5 claude
+  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3,M4,M5,M6,B,dom,I2a,I3,I4,I5 fin
   class H1w,H you
   class chk wait
 ```
 
-緑の枠は終わった作業と決まったこと、青い枠はClaudeが今進められる作業、オレンジの枠はアーガマさんがする準備、灰色の点線の枠は前の作業や準備を待つ作業です。矢印は「左が終わったら右を始める」を表します。
+緑の枠は終わった作業と決まったこと、オレンジの枠はアーガマさんがする準備、灰色の点線の枠は前の作業や準備を待つ作業です。矢印は「左が終わったら右を始める」を表します。
 
 ### 2026-12-22 に変えた順番
 
@@ -161,4 +159,4 @@ R2 は、自分のドメイン argama147.com（2026-12-23 に登録）から作�
 | I4 | Roborazzi の実行方法、画像の置き場所 | 決めた（2026-12-24）。JVM 上（Robolectric）で動かし、基準画像は各モジュールの `src/test/screenshots/` に入れる。版は design.md の「version catalog」 |
 | I1 | OpenAPI の構文チェックの道具 | Redocly CLI か Spectral |
 | I6 | TypeScript の型生成、テストの道具、Node の版 | openapi-typescript、Vitest と Workers 用の実行環境 |
-| I5-shared・I7 | GitHub Actions の部品 | 決めた。公式の setup-java（Gradle のキャッシュも任せる）、Gradle の wrapper-validation、setup-node。版は各ワークフローに書いた |
+| I5-shared・I5・I7 | GitHub Actions の部品 | 決めた。公式の setup-java（Gradle のキャッシュも任せる）、Gradle の wrapper-validation、setup-node、cache、artifact の受け渡し。版は各ワークフローに書いた |
