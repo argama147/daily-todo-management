@@ -32,7 +32,7 @@
 | 認証 | 不透明な accessToken（15分）と、使うたびに替わる refreshToken（90日）。Google のトークンは端末に置かない（D2） |
 | 日付とタイムゾーン | 期限は日付だけ。区分は端末のタイムゾーンで並べ分け、BFF にタイムゾーンは送らない（Q1、Q2、D9） |
 | 書式と静的解析 | ktlint と detekt（P8）。決まりは `mobile/.editorconfig` と `mobile/config/detekt/detekt.yml` |
-| テスト | shared は kotlin.test、Repository は Turbine と Ktor の MockEngine、画面は Roborazzi（実装準備で枠、主要画面は実装で足す、P9） |
+| テスト | shared は kotlin.test、Repository は Turbine と Ktor の MockEngine、ViewModel は JUnit 5 と `core:testing` のフェイク、画面は Roborazzi（P9）。書き方は [android/README.md](android/README.md#テスト) |
 
 ## Issue・ブランチ・PR
 
@@ -49,6 +49,7 @@
 
 - CI は `.github/workflows/mobile.yml`。PR と main への push で、共通ビルドか `api/` が変わったときに `mobile/shared` の `./gradlew build` が動く。Android アプリの分は I5 で足す。Web版の CI はこのルールの対象外（P7）。
 - CI が落ちたら直す。テストを飛ばす、無効にする、閾値を下げるといった方法で通さない。
+- 画面を作るか変える PR には、その画面のスクリーンショットテスト（ライトとダーク）を付ける。基準画像が変わったら、変わった画像を PR 本文に載せる。
 - 並べ分けと Repository に新しい分岐を足したら、テストも足す。カバレッジの数値目標は置かない。
 - 署名鍵とストアへのアップロードは扱わない。リリースは Google Play の内部テストから（P10）で、本人が行う。
 

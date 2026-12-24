@@ -431,7 +431,7 @@ Google の access\_token と refresh\_token は端末に置きません。Web �
 
 - 共通側: commonTest で kotlin-test、Turbine、Ktor MockEngine を使い、jvm で実行する（Repository の楽観的更新とロールバック、削除の保留と取り消し、期限別とリスト別の並べ分け、タイムゾーンをまたぐ日付、通知の対象と区分、DTO の変換）
 - Android側: ViewModel を JUnit 5（android-junit5 プラグイン）と Turbine で、Repository をフェイクに差し替えて検証する
-- UI: Compose のスクリーンショットテストは後で検討する
+- UI: Compose のスクリーンショットテストを Roborazzi で書き、実機を使わずに JVM（Robolectric）で動かす（P9）。基準画像はリポジトリに入れ、`build` で比べる。Robolectric の安定版が JUnit 5 に対応していないので、このテストだけは JUnit 4 で書く
 
 ## Gradleのモジュール構成
 
@@ -449,6 +449,7 @@ daily-todo-management/
     ├── build-logic/                 # convention plugin（2ビルド共通）
     ├── .editorconfig                # Kotlin の書式（ktlint と Android Studio、2ビルド共通）
     ├── config/detekt/detekt.yml     # 静的解析の設定（2ビルド共通）
+    ├── config/robolectric/          # スクリーンショットのテストの端末（大きさ、言語、Android の版）
     ├── shared/                      # KMP 依存のビルド
     │   ├── settings.gradle.kts
     │   ├── model/                   # モデル、並べ分け、通知の計算
@@ -461,7 +462,7 @@ daily-todo-management/
         ├── core/auth/               # Google 認可、セッション保管、AuthTokenProvider 実装
         ├── core/di/                 # 共通側のクラスを提供する Hilt モジュール
         ├── core/notification/       # 6つの通知チャンネル、毎日の通知の Worker
-        ├── core/testing/            # フェイク Repository、テスト用 Dispatcher
+        ├── core/testing/            # フェイク Repository、テスト用 Dispatcher、テスト用のタスク
         ├── feature/signin/
         ├── feature/tasks/           # 期限別・リスト別の一覧、完了操作、手動順の並べ替え
         ├── feature/taskdetail/      # 詳細ダイアログと追加の BottomSheet
@@ -508,6 +509,7 @@ shared 側の各モジュールに共通の group（com.argama147.todo.shared）
 | todo.android.feature | feature 配下 | Android ライブラリ、Compose、Hilt、lifecycle、designsystem と shared:data への依存 |
 | todo.android.library | core 配下 | Android ライブラリの共通設定 |
 | todo.android.junit5 | Android のユニットテスト | android-junit5 プラグイン、JUnit 5、Turbine |
+| todo.android.screenshot | スクリーンショットのテストを書くモジュール | todo.android.junit5、Roborazzi、Robolectric、JUnit 4 のテストを動かす Vintage エンジン。`check` と `build` で基準画像と比べる |
 
 ### version catalog
 
@@ -551,6 +553,15 @@ Android だけで使うものは、アプリの骨組みを作った 2026-12-24 
 | ktlint | 2.0.0 | 最新の安定版 |
 | ktlint-gradle | 15.0.1 | 最新の安定版。ktlint 2.0.0 に対応する |
 | detekt | 2.0.0-alpha.7 | 安定版の 1.23.8 は Kotlin 2.0.21・AGP 8.8.1 までの対応なので、[対応表](https://detekt.dev/docs/introduction/compatibility/)で Kotlin 2.4.21 に合う先行版にする。2.0.0 の安定版が出たら替える。Kotlin を上げるときは、この表の範囲で一緒に上げる |
+
+スクリーンショットのテストの道具は、2026-12-24 に公開元で確かめました（I4）。
+
+| 部品 | 版 | 選んだ理由 |
+| --- | --- | --- |
+| Roborazzi | 1.83.0 | 最新の安定版 |
+| Robolectric | 4.18.1 | 最新の安定版。JUnit 5 への対応は 4.19 のベータ版からなので、安定版が出たら JUnit 4 をやめる |
+| AndroidX Test core | 1.7.0 | 最新の安定版。画面をテストの中で起動するのに使う |
+| JUnit 4 / Vintage エンジン | 4.13.2 / 5.14.5 | スクリーンショットのテストだけ。Vintage は JUnit 5 とそろえる |
 
 Tink と WorkManager は、使う作業（サインイン、通知）で catalog に足します。
 

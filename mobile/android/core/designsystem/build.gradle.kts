@@ -1,6 +1,7 @@
 plugins {
     id("todo.android.library")
     alias(libs.plugins.kotlin.compose)
+    id("todo.android.screenshot")
 }
 
 android {

@@ -16,4 +16,5 @@ dependencies {
     implementation(libs.gradlePlugin.kotlin.serialization)
     implementation(libs.gradlePlugin.ksp)
     implementation(libs.gradlePlugin.ktlint)
+    implementation(libs.gradlePlugin.roborazzi)
 }

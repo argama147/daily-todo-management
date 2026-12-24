@@ -53,6 +53,9 @@ JDK 21 と Android SDK が要ります。Android Studio では、この `mobile/
 cd mobile/android
 ./gradlew build               # 全モジュールのビルド、Lint、テスト、書式と静的解析
 ./gradlew ktlintFormat        # 書式を直す
+./gradlew testDebugUnitTest           # テストだけ
+./gradlew verifyRoborazziDebug        # スクリーンショットを基準画像と比べる
+./gradlew recordRoborazziDebug        # 基準画像を作り直す
 ./gradlew :app:installDebug   # つないだ端末にデバッグ版を入れる
 ```
 
@@ -67,6 +70,7 @@ cd mobile/android
 | `todo.android.library` | core | SDK と Java の版、namespace |
 | `todo.android.feature` | feature | `todo.android.library` と `todo.android.junit5` に加えて、Compose、Hilt、lifecycle、Navigation 3、designsystem と共通ビルドの `:data` |
 | `todo.android.junit5` | テストを書くモジュール | JUnit 5、Turbine、Coroutines のテスト部品 |
+| `todo.android.screenshot` | スクリーンショットのテストを書くモジュール | `todo.android.junit5` に加えて、Roborazzi、Robolectric、JUnit 4 |
 
 core のモジュールでテストを書くときは、`todo.android.library` の下に `todo.android.junit5` を足します。
 
@@ -79,4 +83,61 @@ core のモジュールでテストを書くときは、`todo.android.library` �
 | Android 12 以上 | 端末の壁紙から作った配色（Material You） |
 | Android 11 以前 | Web版のアイコンの緑から作った配色（`Color.kt`） |
 
-ライトとダークは、どちらも端末の設定に合わせて切り替わります。`TodoTheme(dynamicColor = false)` にすると、どの端末でも緑の配色になります。端末で見た目が変わらないので、スクリーンショットのテスト（I4）に向いています。
+ライトとダークは、どちらも端末の設定に合わせて切り替わります。`TodoTheme(dynamicColor = false)` にすると、どの端末でも緑の配色になります。端末で見た目が変わらないので、スクリーンショットのテストで使います。
+
+## テスト
+
+```mermaid
+flowchart LR
+  vm["ViewModel のテスト<br/>JUnit 5・Turbine"] --> fake[":core:testing<br/>フェイクの Repository<br/>MainDispatcherExtension"]
+  shot["スクリーンショットのテスト<br/>JUnit 4・Roborazzi"] --> robo["Robolectric<br/>JVM の上で画面を描く"]
+  robo --> cmp{"基準画像と同じ？"}
+  cmp -- "同じ" --> ok["成功"]
+  cmp -- "違う" --> ng["失敗<br/>差分画像を build/outputs/roborazzi に出す"]
+```
+
+| テスト | 見本 | plugin |
+| --- | --- | --- |
+| ViewModel、フェイク | `:core:testing` の `FakeTaskRepositoryTest` | `todo.android.junit5`（feature には付いている） |
+| 画面の見た目 | `:core:designsystem` の `TodoThemeScreenshotTest` | `todo.android.screenshot` を足す |
+
+`@Test` は、ViewModel のテストでは `org.junit.jupiter.api.Test`、スクリーンショットのテストでは `org.junit.Test` です。Robolectric の安定版が JUnit 5 に対応していないためで、取り違えると正しく動きません。
+
+### ViewModel のテスト
+
+```kotlin
+class TasksViewModelTest {
+    @JvmField
+    @RegisterExtension
+    val mainDispatcher = MainDispatcherExtension()                       // viewModelScope をテストの仮想時間で動かす
+
+    private val repository = FakeTaskRepository(testSnapshot(testTask("milk")))
+
+    @Test
+    fun … = runTest {
+        repository.failure = AppError.Network                            // 失敗させる
+        …
+        assertEquals(listOf(TaskCall.Refresh), repository.calls)         // 呼ばれた操作
+    }
+}
+```
+
+フェイクの削除は、`undoDelete` か `sendPendingDeletes` を呼ぶまで待ちます。設定は `FakeSettingsRepository` を使います。
+
+### スクリーンショットのテスト
+
+```kotlin
+@RunWith(RobolectricTestRunner::class)
+class TasksScreenshotTest {
+    @Test
+    fun light() = captureRoboImage("tasks_light.png") {
+        TodoTheme(darkTheme = false, dynamicColor = false) { TasksScreen(…) }
+    }
+}
+```
+
+1. テストを書き、`./gradlew recordRoborazziDebug` で基準画像を作る
+2. `src/test/screenshots/` にできた画像を見て、思ったとおりならコミットする
+3. 見た目をわざと変えたときは、もう一度作り直してコミットする
+
+端末の大きさ、言語、Android の版は [../config/robolectric/robolectric.properties](../config/robolectric/robolectric.properties) で決めています。今の基準画像は GitHub Actions（Linux）で作りました。初めて動かすときは、Robolectric が Android の部品を Maven Central から取るので時間がかかります。
