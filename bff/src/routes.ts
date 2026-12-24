@@ -12,7 +12,7 @@ type Route = {
 };
 
 /**
- * /api/v1 の9本（api/openapi.yaml）。中身を作ったルートは app.ts の handlers に足し、残りは 501 を返す。
+ * /api/v1 の9本（api/openapi.yaml）。中身は app.ts の handlers にある。
  * satisfies で、openapi.yaml の operationId がすべてそろっていることを型で確かめる。
  */
 export const ROUTES = [

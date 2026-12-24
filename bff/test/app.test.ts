@@ -1,6 +1,4 @@
 // BFF の応答を api/fixtures/ の JSON 例と比べる。
-// 中身を作ったルート（IMPLEMENTED）だけを例と比べ、残りは「契約の形の 501」を確かめる。
-// 実装フェーズでルートを作ったら、その operationId を IMPLEMENTED に足す。
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../src/generated/openapi";
@@ -9,16 +7,6 @@ import { findOperation, type Fixture, fixtures, validate, validateResponse } fro
 import { clearDb, markReauthRequired, resetDb, seedSession } from "./db";
 import { googleError, googleTokens, mockGoogle } from "./google";
 import { mockTasksApi, rawList, rawTask, saveGoogleAccount, tasksError } from "./google-tasks";
-
-const IMPLEMENTED: ReadonlySet<OperationId> = new Set<OperationId>([
-  "authGoogle",
-  "authRefresh",
-  "authSignout",
-  "getSnapshot",
-  "listTaskLists",
-  "createTask",
-  "updateTask",
-]);
 
 /** BFF のコードが自分では返さない例。形が契約に合うことは fixtures.test.ts で確かめている。 */
 const NOT_PRODUCED: ReadonlySet<string> = new Set([
@@ -45,8 +33,8 @@ const GOOGLE: Readonly<Record<string, () => Response>> = {
   "authGoogle/403-SCOPE_MISSING.json": () => googleTokens({ scope: "openid email profile" }),
 };
 
-/** T1〜T4 の例で、Google Tasks API のどこが失敗するか。書いていない例は、例の応答と同じ中身を Google が持っている。 */
-const TASKS_API_FAILURES: Readonly<Record<string, () => void>> = {
+/** T1〜T6 の例で、Google Tasks API の持ち物や失敗を指定するもの。書いていない例は、例の応答と同じ中身を Google が持っている。 */
+const TASKS_API: Readonly<Record<string, () => void>> = {
   "getSnapshot/401-REAUTH_REQUIRED.json": () =>
     void mockTasksApi({
       lists: [],
@@ -60,6 +48,17 @@ const TASKS_API_FAILURES: Readonly<Record<string, () => void>> = {
     }),
   "createTask/429-RATE_LIMITED.json": () =>
     void mockTasksApi({ lists: [], intercept: () => tasksError(429, "rateLimitExceeded") }),
+  "moveTask/400-MOVE_NOT_ALLOWED.json": () =>
+    void mockTasksApi({
+      lists: [rawList("MTIzNDU2Nzg5")],
+      tasks: { MTIzNDU2Nzg5: [rawTask("dGFzay00", { status: "completed", hidden: true }), rawTask("dGFzay0x")] },
+    }),
+  "moveTask/404-NOT_FOUND.json": () =>
+    void mockTasksApi({ lists: [rawList("MTIzNDU2Nzg5")], tasks: { MTIzNDU2Nzg5: [rawTask("dGFzay0x")] } }),
+  "deleteTask/204.json": () =>
+    void mockTasksApi({ lists: [rawList("MTIzNDU2Nzg5")], tasks: { MTIzNDU2Nzg5: [rawTask("dGFzay0x")] } }),
+  "deleteTask/500-INTERNAL.json": () =>
+    void mockTasksApi({ lists: [], intercept: () => tasksError(403, "accessNotConfigured") }),
   "common/403-SCOPE_MISSING.json": () =>
     void mockTasksApi({ lists: [], intercept: () => tasksError(403, "insufficientPermissions") }),
 };
@@ -80,8 +79,8 @@ const toRawTask = (t: components["schemas"]["Task"]) =>
 
 /** 書き込みの例の、書き込む前の Google を作る。変える項目には、例と違う値を入れておく。 */
 function mockTasksApiBefore({ request, response }: Fixture) {
-  const { task } = response.body as Partial<components["schemas"]["TaskResponse"]>;
-  // 404 の例には、例の ID と違うリストとタスクだけを置く
+  const { task } = (response.body ?? {}) as Partial<components["schemas"]["TaskResponse"]>;
+  // 404 と、もう消えている例には、例の ID と違うリストとタスクだけを置く
   if (task === undefined) return void mockTasksApi({ lists: [rawList("MTIzNDU2Nzg5")] });
   const { id, etag, updated, position, completed } = toRawTask(task);
   const old: Record<string, unknown> = {
@@ -90,7 +89,7 @@ function mockTasksApiBefore({ request, response }: Fixture) {
     due: "2026-01-01T00:00:00.000Z",
     status: task.status === "completed" ? "needsAction" : "completed",
   };
-  const changed = Object.fromEntries(Object.keys(request.body as object).map((key) => [key, old[key]]));
+  const changed = Object.fromEntries(Object.entries(old).filter(([key]) => key in (request.body as object)));
   const before = {
     ...toRawTask(task),
     ...changed,
@@ -98,9 +97,12 @@ function mockTasksApiBefore({ request, response }: Fixture) {
     updated: "2026-01-01T00:00:00.000Z",
     completed: changed.status === "completed" ? "2026-01-01T00:00:00.000Z" : undefined,
   };
+  const listId = request.path.split("/")[4] ?? ""; // /api/v1/lists/{listId}/…
+  const { previousId } = request.body as components["schemas"]["MoveTaskRequest"];
+  const exists = request.method === "PATCH" || request.path.endsWith("/move");
   mockTasksApi({
-    lists: [rawList(task.listId)],
-    tasks: { [task.listId]: request.method === "PATCH" ? [before] : [] },
+    lists: [...new Set([listId, task.listId])].map((id) => rawList(id)),
+    tasks: { [listId]: [...(exists ? [before] : []), ...(previousId ? [rawTask(previousId)] : [])] },
     assigned: { id, etag, updated, position, completed },
   });
 }
@@ -223,7 +225,6 @@ describe("共通の決まり", () => {
 describe("api/fixtures の例と BFF の応答", () => {
   describe.each(fixtures.filter(([, f]) => f.operationId !== null))("%s", (path, fixture) => {
     const operationId = fixture.operationId as OperationId;
-    const isUpgrade = fixture.response.status === 426;
 
     beforeEach(async () => {
       // A1 は、BFF がまだ何も知らない利用者のサインインとして確かめる
@@ -234,14 +235,12 @@ describe("api/fixtures の例と BFF の応答", () => {
       }
       const state = SEEDS[path] ?? "valid";
       if (state !== "none") await seed(state);
+      if (operationId === "authRefresh" || operationId === "authSignout") return;
+      await saveGoogleAccount(Date.now());
+      vi.spyOn(console, "error").mockImplementation(() => {});
       const reads = operationId === "getSnapshot" || operationId === "listTaskLists";
-      const writes = operationId === "createTask" || operationId === "updateTask";
-      if (reads || writes) {
-        await saveGoogleAccount(Date.now());
-        vi.spyOn(console, "error").mockImplementation(() => {});
-        const mock = writes ? () => mockTasksApiBefore(fixture) : () => mockTasksApiFrom(fixture.response.body);
-        (TASKS_API_FAILURES[path] ?? mock)();
-      }
+      const mock = reads ? () => mockTasksApiFrom(fixture.response.body) : () => mockTasksApiBefore(fixture);
+      (TASKS_API[path] ?? mock)();
     });
 
     if (NOT_PRODUCED.has(path)) {
@@ -249,29 +248,13 @@ describe("api/fixtures の例と BFF の応答", () => {
       return;
     }
 
-    if (isUpgrade || IMPLEMENTED.has(operationId)) {
-      it("例と同じ応答を返す", async () => {
-        const res = await send(toRequest(fixture));
-        expect(res.status).toBe(fixture.response.status);
-        expect(validateResponse(findOperation(operationId), res)).toEqual([]);
-        expect(withSnapshot(withTokens(res.body, fixture.response.body), fixture.response.body)).toEqual(
-          withRequestId(fixture.response.body, res.headers["x-request-id"] ?? ""),
-        );
-      });
-      return;
-    }
-
-    if (!fixture.requestValid) {
-      // 入力のチェックは実装フェーズで作る。作ったら IMPLEMENTED に足して上の比較で確かめる
-      it.todo("契約に合わない要求を 400 で断る");
-      return;
-    }
-
-    it("未実装の印（501、ErrorResponse の形）を返す", async () => {
+    it("例と同じ応答を返す", async () => {
       const res = await send(toRequest(fixture));
-      expect(res.status).toBe(501);
-      expectErrorShape(res, "INTERNAL");
+      expect(res.status).toBe(fixture.response.status);
+      expect(validateResponse(findOperation(operationId), res)).toEqual([]);
+      expect(withSnapshot(withTokens(res.body, fixture.response.body), fixture.response.body)).toEqual(
+        withRequestId(fixture.response.body, res.headers["x-request-id"] ?? ""),
+      );
     });
-    it.todo("例と同じ応答を返す（実装フェーズ）");
   });
 });

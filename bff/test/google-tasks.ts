@@ -1,4 +1,4 @@
-// Google Tasks API の代わり。公式の文書にある絞り込み、ページ送り、追加、部分的な変更だけをまねる。本物の Google には接続しない。
+// Google Tasks API の代わり。公式の文書にある絞り込み、ページ送り、追加、部分的な変更、移動、削除だけをまねる。本物の Google には接続しない。
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vitest";
 import { saveAccountStatement } from "../src/google/accounts";
@@ -49,7 +49,7 @@ export type TasksRequest = {
   method: string;
   /** "lists"（リスト一覧）か、リストのID */
   target: string;
-  /** 1つのタスクを指す要求だけに入る */
+  /** 1つのタスクを指す要求だけに入る。POST なら移動 */
   taskId?: string;
   query: Record<string, string>;
   token: string;
@@ -107,6 +107,40 @@ function write(tasks: RawTask[], { method, taskId, body }: TasksRequest, assigne
   return Response.json(after);
 }
 
+/**
+ * tasks.move。parent を省くと一番上の階層へ、previous を省くと先頭へ移す。移した後のタスクを返す。
+ * 同じ親を持つタスクは、配列の順が手動順。
+ */
+function move(
+  lists: RawList[],
+  tasks: Record<string, RawTask[]>,
+  { target, taskId, query }: TasksRequest,
+  { completed: _, ...assigned }: Record<string, unknown>,
+): Response {
+  const { parent, previous, destinationTasklist = target } = query;
+  const task = tasks[target]?.find(({ id }) => id === taskId);
+  if (task === undefined || !lists.some(({ id }) => id === destinationTasklist)) return tasksError(404, "notFound");
+  // 完了して非表示のタスクは、先頭にしか置けず、親も持てない
+  if (task.status === "completed" && task.hidden === true && (parent ?? previous) !== undefined) {
+    return tasksError(400, "invalid");
+  }
+
+  tasks[target] = (tasks[target] ?? []).filter((other) => other !== task);
+  const others = tasks[destinationTasklist] ?? [];
+  const siblings = others.filter((other) => other.parent === parent);
+  const index = previous === undefined ? 0 : siblings.findIndex(({ id }) => id === previous) + 1;
+  expect(index > 0 || previous === undefined).toBe(true);
+  const { parent: __, ...rest } = task;
+  const ordered = siblings.toSpliced(index, 0, { ...rest, ...(parent !== undefined && { parent }) });
+  const placed = ordered.map((other, i): RawTask => ({
+    ...other,
+    position: String(i).padStart(20, "0"),
+    ...(other.id === taskId && assigned),
+  }));
+  tasks[destinationTasklist] = [...others.filter((other) => other.parent !== parent), ...placed];
+  return Response.json(placed[index]);
+}
+
 /** 戻り値の requests に、Tasks API に届いた要求が順に入る。refreshes はトークンを取り直した回数。 */
 export function mockTasksApi({ lists, tasks = {}, assigned = {}, intercept, token }: FakeOptions) {
   const seen = { requests: [] as TasksRequest[], refreshes: 0, maxInFlight: 0 };
@@ -122,20 +156,26 @@ export function mockTasksApi({ lists, tasks = {}, assigned = {}, intercept, toke
     }
     expect(url.origin).toBe("https://tasks.googleapis.com");
     const path = url.pathname.replace("/tasks/v1/", "");
-    const [, listId, taskId] = /^lists\/([^/]+)\/tasks(?:\/([^/]+))?$/.exec(path) ?? [];
+    const [, listId, taskId, moves] = /^lists\/([^/]+)\/tasks(?:\/([^/]+)(\/move)?)?$/.exec(path) ?? [];
     if (listId === undefined) expect(path).toBe("users/@me/lists");
-    // 1つのタスクを指すのは変更だけ。追加はリストを指す
-    expect(["GET", "POST", "PATCH"]).toContain(request.method);
-    expect(taskId !== undefined).toBe(request.method === "PATCH");
-    const writes = request.method !== "GET";
-    if (writes) expect(request.headers.get("Content-Type")).toContain("application/json");
+    expect(["GET", "POST", "PATCH", "DELETE"]).toContain(request.method);
+    // 変更と削除はタスクを、追加はリストを指す。タスクを指す POST は移動だけ
+    if (request.method === "PATCH" || request.method === "DELETE") expect(taskId).toBeDefined();
+    expect(moves !== undefined).toBe(request.method === "POST" && taskId !== undefined);
+    // ボディがあるのは、追加と変更だけ
+    const body = await request.text();
+    const writes = request.method === "PATCH" || (request.method === "POST" && taskId === undefined);
+    expect(request.headers.get("Content-Type")).toEqual(writes ? expect.stringContaining("application/json") : null);
+    if (!writes) expect(body).toBe("");
+    // 移動のボディは空でも付ける。Content-Length がないと、本物の Google は 411 で断る
+    if (moves !== undefined) expect(init?.body).toHaveLength(0);
     const entry: TasksRequest = {
       method: request.method,
       target: listId === undefined ? "lists" : decodeURIComponent(listId),
       query: Object.fromEntries(url.searchParams),
       token: request.headers.get("Authorization")?.replace("Bearer ", "") ?? "",
       ...(taskId !== undefined && { taskId: decodeURIComponent(taskId) }),
-      ...(writes && { body: await request.json() }),
+      ...(writes && { body: JSON.parse(body) as unknown }),
     };
     seen.requests.push(entry);
 
@@ -148,9 +188,17 @@ export function mockTasksApi({ lists, tasks = {}, assigned = {}, intercept, toke
       inFlight--;
     }
     if (listId === undefined) return page(lists, entry.query, 1000, 1000);
+    if (moves !== undefined) return move(lists, tasks, entry, assigned);
     if (writes) {
       if (!lists.some((list) => list.id === entry.target)) return tasksError(404, "notFound");
       return write((tasks[entry.target] ??= []), entry, assigned);
+    }
+    if (entry.taskId !== undefined) {
+      const task = tasks[entry.target]?.find(({ id }) => id === entry.taskId);
+      if (task === undefined) return tasksError(404, "notFound");
+      if (entry.method === "GET") return Response.json(task);
+      tasks[entry.target] = (tasks[entry.target] ?? []).filter((other) => other !== task);
+      return new Response(null, { status: 204 });
     }
     const items = (tasks[entry.target] ?? []).filter((task) => matches(task, entry.query));
     return page(items, entry.query, 20, 100);
