@@ -1,0 +1,68 @@
+# 一時ワークフロー（I3 の確認用）。PR の前に消す
+name: tmp lint check
+on:
+  push:
+    branches: [feature/mobile-ktlint-detekt]
+permissions:
+  contents: read
+concurrency:
+  group: tmp-lint-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [shared, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults: { run: { working-directory: "mobile/${{ matrix.dir }}" } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21", cache: gradle }
+      - run: ./gradlew build --continue --console=plain
+      - name: 2回目（configuration cache と up-to-date）
+        run: ./gradlew ktlintCheck detekt --console=plain | grep -iE 'ktlint|detekt|cache|BUILD|actionable'
+  plant:
+    # わざと決まりを破ったファイルを各ソースセットに置き、全部見つかるかを見る
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [shared, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults: { run: { working-directory: "mobile/${{ matrix.dir }}" } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21", cache: gradle }
+      - name: 何もしないときは通る
+        run: ./gradlew ktlintCheck detekt --console=plain -q
+      - name: 違反を置く
+        run: |
+          put() { mkdir -p "$1"; printf 'package planted\n\nfun planted( a: Int ): Int {\n    try {\n        return a\n    } catch (e: Exception) {\n        return 12345\n    }\n}\n' > "$1/Planted.kt"; }
+          if [ "${{ matrix.dir }}" = shared ]; then
+            for s in commonMain commonTest jvmMain jvmTest androidMain; do put model/src/$s/kotlin/planted; done
+          else
+            for m in app core/designsystem core/auth feature/tasks; do put $m/src/main/kotlin/planted; put $m/src/test/kotlin/planted; put $m/src/debug/kotlin/planted; done
+            put app/src/androidTest/kotlin/planted
+          fi
+          for f in */build.gradle.kts */*/build.gradle.kts; do [ -f "$f" ] && printf 'val  planted = 1\n' >> "$f"; done; true
+      - name: 見つかったもの
+        run: |
+          ./gradlew ktlintCheck --continue --console=plain > /tmp/k.log 2>&1 && echo "::error::ktlint が通ってしまった"
+          ./gradlew detekt --continue --console=plain > /tmp/d.log 2>&1 && echo "::error::detekt が通ってしまった"
+          echo "== ktlint"; grep -oE 'mobile/[^ ]+(Planted.kt|build.gradle.kts)' /tmp/k.log | sort | uniq -c
+          echo "== detekt"; grep -oE 'mobile/[^ ]+Planted.kt' /tmp/d.log | sort | uniq -c
+          tail -5 /tmp/k.log; tail -5 /tmp/d.log
+      - name: 設定だけを変えたら、もう一度調べるか
+        run: |
+          git checkout -q . && git clean -fdq .
+          ./gradlew ktlintCheck detekt --console=plain -q
+          sed -i 's/max_line_length = 120/max_line_length = 60/' ../.editorconfig
+          printf '\ncomplexity:\n  TooManyFunctions:\n    allowedFunctionsPerObject: 0\n' > /dev/null
+          sed -i 's/excludeGuardClauses: true/max: 0/' ../config/detekt/detekt.yml
+          ./gradlew ktlintCheck --continue --console=plain > /tmp/k.log 2>&1 && echo "::error::.editorconfig を変えても調べ直さない" || echo "ktlint は調べ直した"
+          ./gradlew detekt --continue --console=plain > /tmp/d.log 2>&1 && echo "detekt は落ちない（${{ matrix.dir }} に return のある関数がなければ正しい）" || echo "detekt は調べ直した"
+          grep -E '^> Task.*(ktlint|detekt)' /tmp/k.log /tmp/d.log | head -40

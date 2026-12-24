@@ -12,6 +12,10 @@ import kotlinx.datetime.toLocalDateTime
  * 表示するリストを絞るときは、絞ったリストを渡す。
  */
 object TaskCategorizer {
+    /** 「一週間」と「一ヶ月」に入る、今日から数えた最後の日 */
+    private const val WITHIN_WEEK_DAYS = 7
+    private const val WITHIN_MONTH_DAYS = 30
+
     /**
      * タスクが入る期限別の区分。期限別に出ないタスク（今日より前に完了したものなど）は null。
      *
@@ -30,8 +34,8 @@ object TaskCategorizer {
             days == 0 -> DueCategory.TODAY
             days == 1 -> DueCategory.TOMORROW
             days == 2 -> DueCategory.DAY_AFTER_TOMORROW
-            days <= 7 -> DueCategory.WITHIN_WEEK
-            days <= 30 -> DueCategory.WITHIN_MONTH
+            days <= WITHIN_WEEK_DAYS -> DueCategory.WITHIN_WEEK
+            days <= WITHIN_MONTH_DAYS -> DueCategory.WITHIN_MONTH
             else -> DueCategory.LONG_TERM
         }
     }
@@ -55,6 +59,7 @@ object TaskCategorizer {
                     // 期限が同じものは手動順のまま残る（sortedBy は安定ソート）
                     DueCategory.WITHIN_WEEK, DueCategory.WITHIN_MONTH, DueCategory.LONG_TERM ->
                         inManualOrder.sortedBy { it.due }
+
                     else -> inManualOrder
                 },
             )
@@ -81,6 +86,7 @@ object TaskCategorizer {
                 sortOrder = sortOrder,
                 activeTasks = when (sortOrder) {
                     ListSortOrder.MANUAL -> active
+
                     // 完了した親を外してから組み直す。残ったサブタスクは、親ではなく自分の期限で並ぶ
                     ListSortOrder.DUE_DATE -> treeOrder(active.map { it.task }, DueDateOrder)
                 },

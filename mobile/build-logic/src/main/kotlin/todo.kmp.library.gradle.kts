@@ -4,6 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.multiplatform")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.android.kotlin.multiplatform.library")
+    id("todo.kotlin.lint")
 }
 
 val libs = the<VersionCatalogsExtension>().named("libs")

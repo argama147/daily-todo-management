@@ -74,8 +74,11 @@ internal data class TaskLedger(
         changes = changes.map {
             when {
                 it.isSameAs(change) -> it.applied(result)
+
                 // 追加の応答を待つ間にした操作は、仮の ID を指している
-                change.action is ChangeAction.Insert && result != null -> it.renamed(from = change.taskId, to = result.id)
+                change.action is ChangeAction.Insert && result != null ->
+                    it.renamed(from = change.taskId, to = result.id)
+
                 else -> it
             }
         },
@@ -126,8 +129,10 @@ internal data class TaskChange(
 
     fun applied(result: Task?): TaskChange = when {
         result == null || action is ChangeAction.Move -> copy(phase = ChangePhase.APPLIED)
+
         action is ChangeAction.Insert ->
             copy(phase = ChangePhase.APPLIED, taskId = result.id, action = ChangeAction.Insert(result))
+
         else -> copy(phase = ChangePhase.APPLIED, action = ChangeAction.Overwrite(result))
     }
 
@@ -181,8 +186,11 @@ private fun List<Task>.replaced(id: TaskId, transform: (Task) -> Task): List<Tas
 
 private fun Task.edited(edit: TaskEdit, at: Instant): Task = when (edit) {
     is TaskEdit.Title -> copy(title = edit.title)
+
     is TaskEdit.Notes -> copy(notes = edit.notes)
+
     is TaskEdit.Due -> copy(due = edit.due)
+
     is TaskEdit.Completion -> copy(
         status = if (edit.completed) TaskStatus.COMPLETED else TaskStatus.NEEDS_ACTION,
         completedAt = if (edit.completed) at else null,

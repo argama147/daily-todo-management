@@ -1,0 +1,20 @@
+# mobile/ の Kotlin の書式。ktlint と Android Studio の両方が読む。
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{kt,kts}]
+indent_style = space
+indent_size = 4
+max_line_length = 120
+# Kotlin 公式の書き方（gradle.properties の kotlin.code.style=official と同じ）
+ktlint_code_style = intellij_idea
+# Compose の関数は大文字で始める
+ktlint_function_naming_ignore_when_annotated_with = Composable
+# 引数が1行に収まるときも、1行に戻させない。項目を足したときの差分を1行で済ませるため
+ktlint_standard_class-signature = disabled
+ktlint_standard_function-signature = disabled

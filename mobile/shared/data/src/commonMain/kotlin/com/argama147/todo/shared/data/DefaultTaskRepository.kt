@@ -169,10 +169,14 @@ internal class DefaultTaskRepository(
         val plan = item.planUndo(ledger.value.fetched?.lists.orEmpty(), ledger.value.confirmedTasks)
         return when (plan) {
             is UndoPlan.Edit -> edit(item.taskId, plan.edit) { forget() }.map { }
+
             is UndoPlan.Move ->
                 move(item.taskId, plan.previousId, plan.destinationListId) { _, _ -> forget() }.map { }
+
             UndoPlan.AlreadyUndone -> Result.success(forget())
+
             UndoPlan.TargetMissing -> Result.failure(AppException(AppError.NotFound))
+
             // 画面は取り消しのボタンを出さないので、ここには来ない
             UndoPlan.NotUndoable -> Result.failure(AppException(AppError.InvalidArgument(field = null)))
         }
@@ -317,6 +321,7 @@ internal class DefaultTaskRepository(
 }
 
 /** [block] の失敗を [AppException] にそろえる。取り消しはそのまま通す */
+@Suppress("TooGenericExceptionCaught") // どんな失敗も Result で返す。取り消しだけは上で投げ直す
 private suspend fun <T> appResult(block: suspend () -> T): Result<T> = try {
     Result.success(block())
 } catch (e: CancellationException) {
@@ -363,8 +368,11 @@ private val Throwable.needsRefetch: Boolean
 
 private fun TaskEdit.toRequest(): UpdateTaskRequest = when (this) {
     is TaskEdit.Title -> UpdateTaskRequest(title = FieldChange.To(title))
+
     is TaskEdit.Notes -> UpdateTaskRequest(notes = FieldChange.To(notes))
+
     is TaskEdit.Due -> UpdateTaskRequest(due = FieldChange.To(due))
+
     is TaskEdit.Completion -> UpdateTaskRequest(
         status = FieldChange.To((if (completed) TaskStatus.COMPLETED else TaskStatus.NEEDS_ACTION).toDto()),
     )

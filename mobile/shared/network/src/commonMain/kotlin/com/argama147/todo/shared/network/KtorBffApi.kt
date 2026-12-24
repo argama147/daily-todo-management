@@ -125,8 +125,10 @@ internal class KtorBffApi(
             // 待っている間にセッションが切れたか、初めからサインインしていない
             current == null ->
                 if (usedAccessToken == null) null else throw AppException(AppError.SessionExpired)
+
             // 待っている間に、ほかの要求が更新を済ませた
             current.accessToken.value != usedAccessToken -> current.toBearerTokens()
+
             else -> requestNewTokens(current.refreshToken).also { tokenProvider.save(it) }.toBearerTokens()
         }
     }

@@ -134,6 +134,7 @@ sealed interface TaskOperation {
         /** [task] に [edit] をしたときに残す操作。中身が変わらないなら null */
         fun of(task: Task, edit: TaskEdit): TaskOperation? = when {
             !edit.changes(task) -> null
+
             else -> when (edit) {
                 is TaskEdit.Title -> ChangeTitle(before = task.title, after = edit.title)
                 is TaskEdit.Notes -> ChangeNotes(before = task.notes, after = edit.notes)

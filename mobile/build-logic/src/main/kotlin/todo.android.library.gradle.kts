@@ -1,6 +1,7 @@
 // mobile/android の core・feature に共通の設定。
 plugins {
     id("com.android.library")
+    id("todo.kotlin.lint")
 }
 
 configureAndroid(android)
