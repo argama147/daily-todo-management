@@ -83,14 +83,16 @@ Web版のメンテナンスはモバイル版と別に進めるので、mobile �
 
 リポジトリにはビルドやテストの CI がないので、モバイル版用の GitHub Actions を実装準備フェーズで新しく作り、マージの条件にします。
 
-### CI の案
+### CI
+
+`.github/workflows/mobile.yml` に作りました（共通ビルドは 2026-12-23、アプリの分は 2026-12-24）。使い方は [android/README.md](../android/README.md#ci) にあります。
 
 - **動く時:** PR と main への push。ワークフローは毎回動かし、関係する変更がないときは中身を飛ばす（必須チェックが待ちのまま止まらないようにするため）。
-- **shared（KMP）:** Android と jvm のビルド、共通コードの単体テスト。先に作った（`.github/workflows/mobile.yml`、2026-12-23）。下の android から先は I5 で同じファイルに足す。
-- **android:** デバッグビルド、単体テスト、Android Lint。
-- **書式と静的解析:** ktlint と detekt（P8）。
-- **スクリーンショットテスト:** Roborazzi で主要画面の差分を PR に出す（P9）。
-- **準備:** JDK と Gradle のキャッシュは公式の setup アクションを使う。版は実装準備の時点で確かめて決める。
+- **shared（KMP）:** Android と jvm のビルド、共通コードの単体テスト。
+- **android:** デバッグ版とリリース版のビルド、単体テスト、Android Lint。
+- **書式と静的解析:** 両方のビルドで ktlint と detekt（P8）。
+- **スクリーンショットテスト:** Roborazzi で基準画像と比べ、違ったら差分画像を PR のコメントに出す（P9）。
+- **準備:** JDK と Gradle のキャッシュは公式の setup アクションを使う。
 - **署名とストアへのアップロード:** CI には入れない。署名鍵は本人が持ち、リリースフェーズで決める。
 
 Web版の lint と build の CI は、Web版のメンテナンスで別に扱います（P7）。

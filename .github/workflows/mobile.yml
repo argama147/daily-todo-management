@@ -1,9 +1,7 @@
-# モバイル版の CI。今は共通ビルド（mobile/shared）だけで、Android アプリの分は I5 で足す。
-# ワークフローは毎回動き、共通ビルド・api/・このファイルが変わったときだけ中身のジョブを走らせる。
-# 最後の「モバイル CI 結果」を main の必須チェックにする（H3）。paths で絞らない理由は bff.yml と同じ。
-#
-# I5 で広げるとき: changes に出力（android）を、下に android のジョブを足し、result の needs に加える。
-# 必須チェックの名前は変えない。
+# モバイル版の CI。共通ビルド（mobile/shared）と Android アプリ（mobile/android）を確かめる。
+# ワークフローは毎回動き、それぞれに関係するファイルが変わったときだけ中身のジョブを走らせる。
+# 最後の「モバイル CI 結果」を main の必須チェックにする（H3）。名前は変えない。
+# paths で絞らない理由は bff.yml と同じ。
 name: モバイル CI
 
 on:
@@ -25,13 +23,14 @@ jobs:
     timeout-minutes: 5
     outputs:
       shared: ${{ steps.diff.outputs.shared }}
+      android: ${{ steps.diff.outputs.android }}
     steps:
       - uses: actions/checkout@v7
         with:
           # pull_request は main とのマージコミットを取るので、親（HEAD^1）が main の先頭になる
           fetch-depth: 2
 
-      - name: 共通ビルドに関係する変更を調べる
+      - name: 共通ビルドとアプリに関係する変更を調べる
         id: diff
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -43,6 +42,7 @@ jobs:
           elif [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
             echo "比べる元がないので、すべて確かめる"
             echo "shared=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
             exit 0
           else
             git fetch --no-tags --depth=1 origin "$BEFORE"
@@ -51,14 +51,17 @@ jobs:
           changed="$(git diff --name-only "$base" HEAD)"
           echo "変わったファイル:"
           echo "$changed"
-          # api/ は、共通ビルドのテストが api/fixtures/ の例を読むため（M2・M3）。config/ と .editorconfig は
-          # detekt と ktlint の決まり（I3）。文書（.md）だけの変更は除く
-          if echo "$changed" | grep -vE '\.md$' \
-            | grep -E '^(mobile/(shared|build-logic|gradle|config)/|mobile/\.editorconfig$|api/|\.github/workflows/mobile\.yml$)'; then
-            echo "shared=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "shared=false" >> "$GITHUB_OUTPUT"
-          fi
+          # 文書（.md）だけの変更は除く
+          changed="$(grep -vE '\.md$' <<< "$changed" || true)"
+          # どちらのビルドも使うもの。config/ と .editorconfig は、detekt・ktlint・Robolectric の決まり
+          common='mobile/(shared|build-logic|gradle|config)/|mobile/\.editorconfig$|\.github/workflows/mobile\.yml$'
+          check() {
+            if grep -qE "^($2)" <<< "$changed"; then result=true; else result=false; fi
+            echo "$1=$result" | tee -a "$GITHUB_OUTPUT"
+          }
+          # api/ は、共通ビルドのテストが api/fixtures/ の例を読むため（M2・M3）
+          check shared "$common|api/"
+          check android "$common|mobile/android/"
 
   shared:
     name: 共通ビルド（Android・jvm のビルドとテスト）
@@ -100,10 +103,174 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  android:
+    name: Android アプリ（ビルド・テスト・Lint・スクリーンショット）
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      screenshot-diffs: ${{ steps.screenshots.outputs.count }}
+    defaults:
+      run:
+        working-directory: mobile/android
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Gradle Wrapper の jar が公式のものか
+        uses: gradle/actions/wrapper-validation@v6
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          # 版は mobile/gradle/libs.versions.toml の jdk にそろえる
+          java-version: "21"
+          cache: gradle
+          # robolectric.properties を入れて、共通ビルドのジョブとは別のキャッシュにする。
+          # 同じにすると、部品の少ない共通ビルドのほうだけが残ることがある
+          cache-dependency-path: |
+            mobile/config/robolectric/robolectric.properties
+            mobile/gradle/libs.versions.toml
+            mobile/**/*.gradle.kts
+            mobile/**/gradle.properties
+            mobile/**/gradle-wrapper.properties
+
+      - name: スクリーンショットのテストが使う Android の部品を残しておく
+        uses: actions/cache@v6
+        with:
+          # Robolectric はテストの中で取ってくるので、Gradle のキャッシュには入らない
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('mobile/gradle/libs.versions.toml', 'mobile/config/robolectric/robolectric.properties') }}
+
+      - name: ビルド、テスト、Lint、ktlint、detekt、スクリーンショットの照合
+        run: ./gradlew build --continue --console=plain
+
+      - name: スクリーンショットの差分を集める
+        id: screenshots
+        if: failure()
+        run: |
+          out="$RUNNER_TEMP/screenshot-diffs"
+          mkdir -p "$out"
+          # core/designsystem/build/outputs/roborazzi/a_compare.png → core-designsystem--a_compare.png
+          find . -path '*/build/outputs/roborazzi/*_compare.png' | while read -r file; do
+            module="${file#./}"
+            module="${module%%/build/*}"
+            cp "$file" "$out/${module//\//-}--$(basename "$file")"
+          done
+          echo "count=$(find "$out" -name '*.png' | wc -l)" | tee -a "$GITHUB_OUTPUT"
+
+      - name: スクリーンショットの差分を次のジョブに渡す
+        if: failure() && steps.screenshots.outputs.count > 0
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshot-diffs
+          path: ${{ runner.temp }}/screenshot-diffs/
+          retention-days: 7
+
+      - name: 落ちたときの結果を残す
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-reports
+          path: |
+            mobile/android/**/build/reports/
+            mobile/android/**/build/outputs/roborazzi/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  screenshot-comment:
+    # 書き込みの権限はこのジョブだけが持つ。PR のコードは動かさず、受け取った画像を貼るだけにする
+    name: スクリーンショットの差分を PR に出す
+    needs: android
+    # 外からの PR には書き込みの権限が渡らないので動かさない
+    if: >-
+      always() && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (needs.android.result == 'success' || needs.android.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # 画像を置く
+      pull-requests: write # コメントを書く
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      MARKER: "<!-- mobile-screenshot-diffs -->"
+    steps:
+      - name: 前に書いたコメントを探す
+        id: comment
+        run: |
+          id="$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith(env.MARKER))) | .id' | tail -n 1)"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+      - name: 差分の画像を受け取る
+        if: needs.android.outputs.screenshot-diffs > 0
+        uses: actions/download-artifact@v8
+        with:
+          name: screenshot-diffs
+          path: images
+
+      - name: 画像を置いて、コメントに貼る
+        if: needs.android.outputs.screenshot-diffs > 0
+        env:
+          COMMENT_ID: ${{ steps.comment.outputs.id }}
+        run: |
+          set -euo pipefail
+          {
+            echo "$MARKER"
+            echo "### スクリーンショットが基準画像と違います"
+            echo
+            echo "\`${HEAD_SHA:0:7}\` の結果です。左から、基準画像、違う所、今の見た目です。"
+            echo
+          } > body.md
+
+          # ブランチにすると Vercel のプレビューが動き、一覧にも残るので、PR ごとの専用の ref に置く。毎回置き換える
+          cd images
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # 名前は PR のコードが決めるので、コメントに書いてよい文字だけのものを使う
+          find . -maxdepth 1 -name '*.png' -printf '%f\n' | grep -E '^[A-Za-z0-9._-]+$' | sort > ../names.txt
+          xargs git add -- < ../names.txt
+          git commit -q -m "PR #$PR のスクリーンショットの差分（$HEAD_SHA）"
+          gh auth setup-git
+          git push -q --force "https://github.com/$REPO.git" "HEAD:refs/screenshot-diffs/pr-$PR"
+          commit="$(git rev-parse HEAD)"
+          cd ..
+
+          while read -r name; do
+            echo "**${name%_compare.png}**"
+            echo
+            echo "![${name%_compare.png}](https://github.com/$REPO/blob/$commit/$name?raw=true)"
+            echo
+          done < names.txt >> body.md
+          {
+            echo "- **わざと変えたとき:** \`mobile/android\` で \`./gradlew recordRoborazziDebug\` を動かし、変わった基準画像をコミットする"
+            echo "- **変えていないとき:** コードを直す"
+          } >> body.md
+
+          if [ -n "$COMMENT_ID" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$COMMENT_ID" -F body=@body.md --silent
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@body.md --silent
+          fi
+
+      - name: 差分がなくなったら、前のコメントを書き換える
+        if: needs.android.result == 'success' && steps.comment.outputs.id != ''
+        env:
+          COMMENT_ID: ${{ steps.comment.outputs.id }}
+        run: |
+          printf '%s\n### スクリーンショットの差分はなくなりました\n\n`%s` で、すべて基準画像と一致しました。\n' \
+            "$MARKER" "${HEAD_SHA:0:7}" > body.md
+          gh api -X PATCH "repos/$REPO/issues/comments/$COMMENT_ID" -F body=@body.md --silent
+
   result:
     # H3 でこのジョブを main の必須チェックにする
     name: モバイル CI 結果
-    needs: [changes, shared]
+    needs: [changes, shared, android]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -112,9 +279,11 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           RUN_SHARED: ${{ needs.changes.outputs.shared }}
+          RUN_ANDROID: ${{ needs.changes.outputs.android }}
         run: |
           echo "各ジョブの結果: $RESULTS"
           echo "共通ビルドに関係する変更: ${RUN_SHARED:-不明}"
+          echo "アプリに関係する変更: ${RUN_ANDROID:-不明}"
           for r in $RESULTS; do
             case "$r" in
               success|skipped) ;;

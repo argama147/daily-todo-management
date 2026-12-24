@@ -47,7 +47,7 @@
 
 ## CI とテスト
 
-- CI は `.github/workflows/mobile.yml`。PR と main への push で、共通ビルドか `api/` が変わったときに `mobile/shared` の `./gradlew build` が動く。Android アプリの分は I5 で足す。Web版の CI はこのルールの対象外（P7）。
+- CI は `.github/workflows/mobile.yml`。PR と main への push で、関係するファイルが変わったときに `mobile/shared` と `mobile/android` の `./gradlew build` が動く。スクリーンショットが基準画像と違うと、差分画像が PR のコメントに出る。Web版の CI はこのルールの対象外（P7）。
 - CI が落ちたら直す。テストを飛ばす、無効にする、閾値を下げるといった方法で通さない。
 - 画面を作るか変える PR には、その画面のスクリーンショットテスト（ライトとダーク）を付ける。基準画像が変わったら、変わった画像を PR 本文に載せる。
 - 並べ分けと Repository に新しい分岐を足したら、テストも足す。カバレッジの数値目標は置かない。
