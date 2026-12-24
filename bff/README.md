@@ -321,7 +321,7 @@ curl -i http://localhost:8787/api/v1/snapshot -H 'X-App-Version: 1.0.0+1'
 
 ## CI
 
-[.github/workflows/bff.yml](../.github/workflows/bff.yml)（I7）が、PR と main への push のたびに動きます。中身のジョブが走るのは `bff/`、`api/`、bff.yml 自身が変わったときだけで、それ以外は飛ばして緑になります。デプロイはしません（R5）。
+[.github/workflows/bff.yml](../.github/workflows/bff.yml)（I7）が、PR と main への push のたびに動きます。中身のジョブが走るのは `bff/`、`api/`、bff.yml 自身が変わったときだけで、それ以外は飛ばして緑になります。続けて push すると、PR では前の実行を取り消し、main では取り消さずにマージごとに最後まで動かします。デプロイはしません（R5）。
 
 ```mermaid
 flowchart LR

@@ -88,6 +88,7 @@ Web版のメンテナンスはモバイル版と別に進めるので、mobile �
 `.github/workflows/mobile.yml` に作りました（共通ビルドは 2026-12-23、アプリの分は 2026-12-24）。使い方は [android/README.md](../android/README.md#ci) にあります。
 
 - **動く時:** PR と main への push。ワークフローは毎回動かし、関係する変更がないときは中身を飛ばす（必須チェックが待ちのまま止まらないようにするため）。
+- **続けて push した時:** PR では前の実行を取り消し、新しいものだけ動かす。main では取り消さず、マージごとに最後まで動かす。BFF の CI も同じ。
 - **shared（KMP）:** Android と jvm のビルド、共通コードの単体テスト。
 - **android:** デバッグ版とリリース版のビルド、単体テスト、Android Lint。
 - **書式と静的解析:** 両方のビルドで ktlint と detekt（P8）。

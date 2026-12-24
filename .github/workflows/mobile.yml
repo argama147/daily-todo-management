@@ -13,7 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-ci-${{ github.workflow }}-${{ github.ref }}
+  # PR では、新しい push が来たら前の実行を取り消す。main への push は、取り消すとその変更を確かめないまま
+  # になるので、1回ずつ別の group にして全部動かす（同じ group だと、待っている実行が次の push で取り消される）
+  group: mobile-ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
