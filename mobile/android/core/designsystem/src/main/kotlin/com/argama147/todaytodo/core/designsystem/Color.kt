@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.Color
 // Material の配色の道具（material-color-utilities の SchemeTonalSpot）で作った。
 
 internal val LightColors = lightColorScheme(
-    primary = Color(0xFF274A6A),
+    primary = Color(0xFF276A49),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFADF2C7),
     onPrimaryContainer = Color(0xFF055232),
@@ -60,7 +60,7 @@ internal val LightColors = lightColorScheme(
 
 internal val DarkColors = darkColorScheme(
     primary = Color(0xFF91D5AC),
-    onPrimary =  Color(0xFF003921),
+    onPrimary = Color(0xFF003921),
     primaryContainer = Color(0xFF055232),
     onPrimaryContainer = Color(0xFFADF2C7),
     inversePrimary = Color(0xFF276A49),
