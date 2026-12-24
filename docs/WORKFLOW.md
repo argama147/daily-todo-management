@@ -18,7 +18,7 @@
 | 役割 | 担当 | やること |
 |---|---|---|
 | オーナー | アーガマ | 何をやるかの判断、仕様の確定、PR のレビュー、Ready for review への切り替え、マージ、本番の確認 |
-| Claude（Claude Duet・Claude Code） | Claude | 調査、仕様Issue の下書き、実装、Draft PR の作成、CI の確認、報告 |
+| Claude（Claude Duet・Claude Code） | Claude | 調査、仕様Issue の下書き、実装、Draft PR の作成、CI の確認、報告。どの Claude が受け持つかは 9. |
 | Claude Code Action | Issue / コメントの `@claude` | オーナーが `@claude` と書いたときだけ動く（`claude.yml`）。この仕組みは残す（決めてほしい点 8、2026-12-17 決定）。許すコマンドは、CI と同じビルド・テスト（Web 版の npm、bff/ の npm、mobile/shared の Gradle）と、確認用に読むだけの git・gh。マージ・クローズ・編集はさせない（2026-12-24 アーガマが「両方足す」と決定） |
 
 **Claude がしないこと**: `main` への直接 push、PR のマージ、Ready for review への切り替え、本番デプロイの操作、Vercel や Google Cloud の設定変更、リポジトリ外への公開や連絡。
@@ -177,4 +177,52 @@ flowchart TD
 | 5 | 共有ファイル（CLAUDE.md、.claude/rules/、.github/）の担当 | Web版の作業で変えてよい。モバイル版に影響するときは PR 本文に書き、モバイル版側にも知らせる | 決定（2026-12-17、推奨どおり） |
 | 6 | Claude が同時に開く Draft PR の上限 | 積み上げを含めて3本 | 決定（2026-12-17、推奨どおり） |
 | 7 | マージ方式 | 今まで通りマージコミット | 決定（2026-12-17、推奨どおり） |
-| 8 | `@claude`（Claude Code Action）の扱い | 残す。`@beta` から `@v1` への更新は別の PR で行う | 決定（2026-12-17、推奨どおり） |
+| 8 | `@claude`（Claude Code Action）の扱い | 残す。`@beta` から `@v1` への更新は別の PR で行う | 決定（2026-12-17、推奨どおり）。`@v1` への更新は #204、許すコマンドの追加は #210 で済み |
+
+## 9. AI の分担と 1 月 10 日からの切り替え
+
+> 仕様Issue までは Claude Duet、実装とテストは Claude Code（`@claude`）が受け持ち、マージはオーナーがします（2026-12-19 オーナーが通話で決定）。
+> 2027-01-09 までは Duet を多めに使い、2027-01-10 からは claude.ai と Claude Code に任せられる分を移します。
+> どの AI でも続きができるよう、決まったことは必ずこのリポジトリの Markdown に書き戻します。
+> 2027-01-10 からの「PR の確認・判断の整理」は Claude Code が受け持ちます（2026-12-21 オーナーが決定。オーナーの言葉:「2027-01-10〜 PRの確認・判断の整理 はClaude Code が行う。」「全リポジトリ同じ」）。
+
+2. の「Claude（Claude Duet・Claude Code）」を、どの Claude が受け持つかに分けたものです。
+
+```mermaid
+flowchart LR
+    A["調査・仕様Issue の下書き（3-2）"] --> B["オーナーが確定"]
+    B --> C["Issue に @claude"]
+    C --> D["claude.yml で実装<br/>lint・型・ビルドを通す"]
+    D --> E["Draft PR（3-4）"]
+    E --> F["確認・判断の整理<br>1月10日からは Claude Code"]
+    F --> G{"オーナーがマージ（3-7）"}
+    G -- 直してほしい点あり --> D
+
+    classDef duet fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef code fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef owner fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+    class A,F duet
+    class C,D,E code
+    class B,G owner
+```
+
+色の意味: 青は Duet（1 月 10 日からは claude.ai。ただし「確認・判断の整理」は Claude Code）、緑は Claude Code、橙はオーナー。
+
+| 工程 | 〜2027-01-09 | 2027-01-10〜 | オーナー |
+|---|---|---|---|
+| 調査・仕様Issue の下書き（3-2） | Claude Duet | claude.ai | 内容を確定する |
+| 設計ドキュメント | 基本は作らない（DESIGN.md は今のまま） | 同じ | 要るときだけ指示する |
+| 実装・テスト・Draft PR（3-3〜3-5） | Claude Code（Issue に `@claude`、`claude.yml`） | 同じ | Issue に `@claude` と書いて頼む |
+| Dependabot の PR の確認（4.） | Claude Duet | Claude Code（2026-12-21 オーナーが決定） | マージする |
+| PR の確認・判断の整理 | Claude Duet | Claude Code（2026-12-21 オーナーが決定） | — |
+| プレビュー・本番の確認、マージ | しない | しない | オーナー |
+
+1 月 10 日からの切り替えの決まり:
+
+| 項目 | 決まり |
+|---|---|
+| 正本 | このリポジトリの Markdown（この文書、SPEC.md、mobile/docs/ など）と仕様Issue。claude.ai と Claude Code はこれを読んで続きをする |
+| Duet にしかない情報 | チャンネルのメモ、スレッドのやりとり、Claude Doc に頼らない。決まったことはその都度 PR か仕様Issue に書き戻す（6. と同じ） |
+| claude.ai で続けるとき | 最初にこの文書と関係する仕様Issue を読ませ、1 問ずつ聞く決まりで進める |
+| Claude Code で続けるとき | Issue に `@claude` と書いて GitHub Actions 上で動かすか、手元の Claude Code で動かす |
+| `@claude` の仕組み | `claude.yml`（`anthropics/claude-code-action@v1`）。Issue を開いたときと、Issue・PR のコメントやレビューに `@claude` と書いたときに動く（argama147 だけ）。許すコマンドは 2. の表のとおり、CI と同じビルド・テストと、確認用に読むだけの git・gh（#204・#210 で更新済み）。シークレット `CLAUDE_CODE_OAUTH_TOKEN` が要る |

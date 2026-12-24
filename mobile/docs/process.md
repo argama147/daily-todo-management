@@ -128,8 +128,8 @@ Web版の lint と build の CI は、Web版のメンテナンスで別に扱い
 | 誰が | すること |
 | --- | --- |
 | アーガマ | 決める（Q・D・P の答え）、レビュー、Ready for review への切り替えとマージ、Google Cloud と Google Play Console の設定、署名鍵の管理、公開 |
-| Claude Duet（このチャンネル） | 文書の作成と更新、決めることのとりまとめ、タスクでの進み具合の管理、リポジトリを読んでの確認。実装フェーズでは Issue に沿った実装と Draft PR の作成もする |
-| Claude Code（本人の端末、または Issue に @claude） | 本人が直接頼む実装や調べもの。同じ規則（mobile/CLAUDE.md）で動く |
+| Claude Duet（このチャンネル） | 文書の作成と更新、決めることのとりまとめ、仕様Issue の下書き、タスクでの進み具合の管理、リポジトリを読んでの確認、PR の確認。2027-01-10 からは claude.ai に移し、PR の確認は Claude Code に移す（[docs/WORKFLOW.md](../../docs/WORKFLOW.md) の 9.） |
+| Claude Code（Issue に @claude、または本人の端末） | 実装とテスト、Draft PR の作成（2026-12-19 本人が決定）。同じ規則（mobile/CLAUDE.md）で動く |
 | GitHub Actions | CI の実行、@claude の受付、オーナー以外の Issue・PR を閉じる |
 
 GitHub への書き込み連携は今付けました（P12）。ブランチと Draft PR は Claude が作り、Ready for review への切り替えとマージは本人がします（P6）。
