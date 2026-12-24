@@ -447,6 +447,8 @@ daily-todo-management/
 └── mobile/
     ├── gradle/libs.versions.toml    # 2ビルド共通の version catalog
     ├── build-logic/                 # convention plugin（2ビルド共通）
+    ├── .editorconfig                # Kotlin の書式（ktlint と Android Studio、2ビルド共通）
+    ├── config/detekt/detekt.yml     # 静的解析の設定（2ビルド共通）
     ├── shared/                      # KMP 依存のビルド
     │   ├── settings.gradle.kts
     │   ├── model/                   # モデル、並べ分け、通知の計算
@@ -500,6 +502,7 @@ shared 側の各モジュールに共通の group（com.argama147.todo.shared）
 
 | plugin | 使う場所 | 中身 |
 | --- | --- | --- |
+| todo.kotlin.lint | 両方のビルドの全モジュール（下の todo.kmp.library・application・library が付ける） | ktlint と detekt。`check` と `build` で動く |
 | todo.kmp.library | shared の3モジュール | KMP プラグイン、kotlinx-serialization のプラグイン、com.android.kotlin.multiplatform.library（minSdk 28）、jvm ターゲット、commonTest の kotlin-test、共通の group |
 | todo.android.application | app | Android アプリ、Compose、Hilt、KSP、minSdk 28 |
 | todo.android.feature | feature 配下 | Android ライブラリ、Compose、Hilt、lifecycle、designsystem と shared:data への依存 |
@@ -540,6 +543,14 @@ Android だけで使うものは、アプリの骨組みを作った 2026-12-24 
 | ktor-client-okhttp | 3.6.3 | core:di。Ktor とそろえる |
 | JUnit 5 | 5.14.5 | ユニットテスト。6 系も出ているが、端末で動かすテストに Android 15 以上が要るので 5 系にする |
 | android-junit5 プラグイン | 2.0.2 | 最新の安定版 |
+
+書式と静的解析の道具は、2026-12-24 に公開元で確かめました（I3）。
+
+| 部品 | 版 | 選んだ理由 |
+| --- | --- | --- |
+| ktlint | 2.0.0 | 最新の安定版 |
+| ktlint-gradle | 15.0.1 | 最新の安定版。ktlint 2.0.0 に対応する |
+| detekt | 2.0.0-alpha.7 | 安定版の 1.23.8 は Kotlin 2.0.21・AGP 8.8.1 までの対応なので、[対応表](https://detekt.dev/docs/introduction/compatibility/)で Kotlin 2.4.21 に合う先行版にする。2.0.0 の安定版が出たら替える。Kotlin を上げるときは、この表の範囲で一緒に上げる |
 
 Tink と WorkManager は、使う作業（サインイン、通知）で catalog に足します。
 

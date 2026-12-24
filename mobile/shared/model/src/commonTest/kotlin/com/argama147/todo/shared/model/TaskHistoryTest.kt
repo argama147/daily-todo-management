@@ -176,7 +176,10 @@ class TaskHistoryTest {
         val toTop = UndoPlan.Move(field.id, previousId = null)
 
         assertEquals(toTop, undoMoveOf(moved, listOf(previous), othersNow = emptyList()))
-        assertEquals(toTop, undoMoveOf(moved, listOf(previous), othersNow = listOf(previous.copy(listId = shopping.id))))
+        assertEquals(
+            toTop,
+            undoMoveOf(moved, listOf(previous), othersNow = listOf(previous.copy(listId = shopping.id))),
+        )
         assertEquals(
             toTop,
             undoMoveOf(moved, listOf(previous), othersNow = listOf(previous.copy(parentId = TaskId("x")))),

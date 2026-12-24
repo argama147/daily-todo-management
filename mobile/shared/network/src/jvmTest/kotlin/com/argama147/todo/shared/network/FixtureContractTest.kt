@@ -71,8 +71,11 @@ class FixtureContractTest {
             // A2 は外から呼べないので、T2 を 401 にして呼ばせる
             if (fixture.operationId == "authRefresh" && request.url.encodedPath != fixture.request.path) {
                 val refreshed = provider.state.value != EXAMPLE_TOKENS
-                return@MockEngine if (refreshed) respondJson("""{"lists":[]}""")
-                else respondError(HttpStatusCode.Unauthorized, CODE_UNAUTHENTICATED)
+                return@MockEngine if (refreshed) {
+                    respondJson("""{"lists":[]}""")
+                } else {
+                    respondError(HttpStatusCode.Unauthorized, CODE_UNAUTHENTICATED)
+                }
             }
             // 401 UNAUTHENTICATED の例では、更新は通すが同じ応答を返し続ける
             if (request.url.encodedPath == FakeBff.REFRESH_PATH && fixture.operationId != "authRefresh") {
@@ -81,7 +84,8 @@ class FixtureContractTest {
             if (sent == null) sent = request.toSentRequest()
             respondFixture(fixture)
         }
-        val api = BffApi(engine, TEST_CONFIG.copy(appVersion = fixture.request.headers.getValue("X-App-Version")), provider)
+        val config = TEST_CONFIG.copy(appVersion = fixture.request.headers.getValue("X-App-Version"))
+        val api = BffApi(engine, config, provider)
 
         val result = runCatching { api.call(fixture) }
 
@@ -100,20 +104,34 @@ class FixtureContractTest {
 
     private fun expectedError(fixture: Fixture): AppError = when (fixture.errorCode) {
         "UNAUTHENTICATED" -> AppError.Unauthenticated
+
         "SESSION_EXPIRED" -> AppError.SessionExpired
+
         "REAUTH_REQUIRED" -> AppError.ReauthRequired
+
         "AUTH_CODE_INVALID" -> AppError.AuthCodeInvalid
+
         "SCOPE_MISSING" -> AppError.ScopeMissing
+
         "MOVE_NOT_ALLOWED" -> AppError.MoveNotAllowed
+
         "NOT_FOUND" -> AppError.NotFound
+
         "CONFLICT" -> AppError.Conflict
+
         "UPGRADE_REQUIRED" -> AppError.UpgradeRequired
+
         "RATE_LIMITED" -> AppError.RateLimited(30.seconds)
+
         "INTERNAL" -> AppError.Internal
+
         "UPSTREAM_ERROR" -> AppError.UpstreamError
+
         "UNAVAILABLE" -> AppError.Unavailable
+
         "INVALID_ARGUMENT" ->
             AppError.InvalidArgument(fixture.errorBody.getValue("field").jsonPrimitive.contentOrNull)
+
         else -> error("知らない code: ${fixture.errorCode}")
     }
 
@@ -126,14 +144,22 @@ class FixtureContractTest {
         fun taskId() = TaskId(ids[6])
         return when (fixture.operationId ?: "updateTask") {
             "authGoogle" -> signIn(body?.get("serverAuthCode")?.jsonPrimitive?.content.orEmpty())
+
             "authRefresh", "listTaskLists" -> getTaskLists()
+
             "authSignout" -> signOut()
+
             // 正しくない時刻は Instant では作れないので、省いて呼ぶ
             "getSnapshot" -> getSnapshot(request.query["completedMin"]?.let(Instant::parseOrNull))
+
             "createTask" -> createTask(listId(), BffJson.decodeFromJsonElement(request.bodyAsAppSends()))
+
             "updateTask" -> updateTask(listId(), taskId(), BffJson.decodeFromJsonElement(body!!))
+
             "moveTask" -> moveTask(listId(), taskId(), BffJson.decodeFromJsonElement(request.bodyAsAppSends()))
+
             "deleteTask" -> deleteTask(listId(), taskId())
+
             else -> error("知らない operationId: ${fixture.operationId}")
         }
     }

@@ -41,7 +41,11 @@ JDK 21 と Android SDK が要ります。SDK の場所は `ANDROID_HOME` か、�
 cd mobile/shared
 ./gradlew build     # Android と jvm のビルド、テスト
 ./gradlew jvmTest   # テストだけ
+./gradlew ktlintFormat          # 書式を直す
+./gradlew ktlintCheck detekt    # 書式と静的解析だけ
 ```
+
+`build` には ktlint と detekt も入っています。決まりは [../.editorconfig](../.editorconfig)（書式）と [../config/detekt/detekt.yml](../config/detekt/detekt.yml)（静的解析）にあり、`mobile/android` と共通です。
 
 ## 並べ分けの使い方
 

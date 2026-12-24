@@ -82,12 +82,13 @@ internal class FakeBffApi(vararg tasks: TaskDto) : BffApi {
         call("update", "${taskId.value} ${request.title.orKeep("title")}${request.status.orKeep("status")}".trim()) {
             val index = indexOf(listId, taskId)
             val before = tasks[index]
+            val status = request.status.or(before.status)
             before.copy(
                 title = request.title.or(before.title),
                 notes = request.notes.or(before.notes),
                 due = request.due.or(before.due),
-                status = request.status.or(before.status),
-                completedAt = if (request.status.or(before.status) == TaskStatusDto.COMPLETED) SERVER_COMPLETED_AT else null,
+                status = status,
+                completedAt = if (status == TaskStatusDto.COMPLETED) SERVER_COMPLETED_AT else null,
             ).also { tasks[index] = it }.let(::numbered)
         }
 

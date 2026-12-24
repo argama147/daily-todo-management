@@ -28,6 +28,7 @@ internal class FieldChangeSerializer<T>(
     override fun serialize(encoder: Encoder, value: FieldChange<T>) = when (value) {
         // 既定値の項目は書き出されないので、ふつうはここに来ない
         FieldChange.Keep -> throw SerializationException("FieldChange.Keep は既定値としてだけ使う")
+
         is FieldChange.To -> valueSerializer.serialize(encoder, value.value)
     }
 

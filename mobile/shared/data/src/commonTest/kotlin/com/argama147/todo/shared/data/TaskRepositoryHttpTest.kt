@@ -33,7 +33,8 @@ class TaskRepositoryHttpTest {
             val (status, body) = if (request.method == HttpMethod.Get) {
                 HttpStatusCode.OK to SNAPSHOT
             } else {
-                sent += "${request.method.value} ${request.url.encodedPath} ${request.body.toByteArray().decodeToString()}"
+                val sentBody = request.body.toByteArray().decodeToString()
+                sent += "${request.method.value} ${request.url.encodedPath} $sentBody"
                 HttpStatusCode.BadGateway to UPSTREAM_ERROR
             }
             respond(body, status, headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()))

@@ -204,7 +204,10 @@ class TaskCategorizerTest {
     fun groupByList_sortsSubtasksWithoutActiveParentByOwnDueDate() {
         val tasks = listOf(
             task(
-                "done", field, due = LocalDate(2026, 12, 18), position = "0",
+                "done",
+                field,
+                due = LocalDate(2026, 12, 18),
+                position = "0",
                 completedAt = Instant.parse("2026-12-17T01:00:00Z"),
             ),
             task("child-of-done", field, due = LocalDate(2026, 12, 22), position = "0", parent = "done"),

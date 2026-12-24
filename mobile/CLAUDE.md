@@ -31,7 +31,7 @@
 | API 契約 | `api/openapi.yaml`（OpenAPI 3.1）が正。TypeScript の型は生成、Kotlin の DTO は手書きして `api/fixtures/` の共通 JSON 例で照合する（D13） |
 | 認証 | 不透明な accessToken（15分）と、使うたびに替わる refreshToken（90日）。Google のトークンは端末に置かない（D2） |
 | 日付とタイムゾーン | 期限は日付だけ。区分は端末のタイムゾーンで並べ分け、BFF にタイムゾーンは送らない（Q1、Q2、D9） |
-| 書式と静的解析 | ktlint と detekt（P8） |
+| 書式と静的解析 | ktlint と detekt（P8）。決まりは `mobile/.editorconfig` と `mobile/config/detekt/detekt.yml` |
 | テスト | shared は kotlin.test、Repository は Turbine と Ktor の MockEngine、画面は Roborazzi（実装準備で枠、主要画面は実装で足す、P9） |
 
 ## Issue・ブランチ・PR
@@ -55,6 +55,8 @@
 ## 書き方
 
 - Kotlin のテストの関数名は英数字と `_` で書き、日本語の説明はコメントに書く。名前がクラスファイル名になるので、文字コードが UTF-8 でない環境（クラウドのコンテナなど）で日本語名はコンパイルに失敗する。
+- push の前に `./gradlew ktlintFormat` で書式を直し、`./gradlew ktlintCheck detekt` を通す（`mobile/shared` と `mobile/android` のそれぞれで）。
+- ktlint と detekt に合わないときは、コードのほうを直す。どうしても合わない1か所だけ `@Suppress` を理由のコメント付きで使い、ベースラインは作らない。規則そのものを変えるときは設定ファイルに理由を書き、PR 本文で伝える。
 - 文書、Issue、PR 本文、コミットメッセージは日本語。コミットは `feat:`、`fix:`、`chore:`、`docs:` で始める。
 - 文書は表と Mermaid の図を使って、見て分かる形にする。
 - 秘密の値（トークン、鍵、クライアントシークレット）をコードや文書に書かない。
