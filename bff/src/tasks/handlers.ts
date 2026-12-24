@@ -4,9 +4,9 @@ import type { Clock } from "../clock";
 import { ApiError } from "../errors";
 import type { components } from "../generated/openapi";
 import { GoogleTasksClient } from "../google/tasks-client";
-import { toTask } from "./google-model";
+import { type Task, toTask } from "./google-model";
 import { fetchTaskLists, fetchTasks } from "./snapshot";
-import { readCreateTask, readUpdateTask } from "./task-input";
+import { readCreateTask, readMoveTask, readUpdateTask } from "./task-input";
 
 type Schemas = components["schemas"];
 
@@ -49,6 +49,16 @@ export const listTaskLists =
   };
 
 const tasksPath = (listId: string) => `lists/${encodeURIComponent(listId)}/tasks`;
+const taskPath = (listId: string, taskId: string) => `${tasksPath(listId)}/${encodeURIComponent(taskId)}`;
+
+const TASK_NOT_FOUND = "task not found";
+
+/** 1つのタスクの応答を契約の形にする。削除済みは、消えたものとして扱う。割り当てタスクは一覧にも出さない（D12）。 */
+function toExistingTask(raw: Record<string, unknown>, listId: string): Task {
+  const task = toTask(raw, listId);
+  if (task === null) throw new ApiError(404, "NOT_FOUND", TASK_NOT_FOUND);
+  return task;
+}
 
 /** T3 POST /api/v1/lists/{listId}/tasks */
 export const createTask =
@@ -71,11 +81,48 @@ export const updateTask =
     const { listId, taskId } = c.req.param();
     const input = await readUpdateTask(c);
     const client = new GoogleTasksClient(c.env, c.get("session"), now);
-    const notFound = "task not found";
-    const path = `${tasksPath(listId)}/${encodeURIComponent(taskId)}`;
-    const task = toTask(await client.write("PATCH", path, input, { notFound }), listId);
-    // 削除済みのタスクを Google が返してきたら、消えたものとして扱う。割り当てタスクは一覧にも出さない（D12）
-    if (task === null) throw new ApiError(404, "NOT_FOUND", notFound);
+    const updated = await client.write("PATCH", taskPath(listId, taskId), input, { notFound: TASK_NOT_FOUND });
+    const task = toExistingTask(updated, listId);
     c.header("Cache-Control", "no-store");
     return c.json({ task } satisfies Schemas["TaskResponse"], 200);
+  };
+
+/** T5 POST /api/v1/lists/{listId}/tasks/{taskId}/move */
+export const moveTask =
+  (now: Clock): Handler<AppEnv, "/:listId/:taskId"> =>
+  async (c) => {
+    const { listId, taskId } = c.req.param();
+    const { destinationListId = listId, previousId } = await readMoveTask(c);
+    const client = new GoogleTasksClient(c.env, c.get("session"), now);
+    const path = taskPath(listId, taskId);
+
+    const raw = await client.getTask(path, { notFound: TASK_NOT_FOUND });
+    const current = toExistingTask(raw, listId);
+    if (current.status === "completed" && raw.hidden === true && previousId !== null) {
+      throw new ApiError(400, "MOVE_NOT_ALLOWED", "hidden completed tasks can only be moved to the top");
+    }
+
+    const toOtherList = destinationListId !== listId;
+    const moved = await client.move(
+      `${path}/move`,
+      {
+        // Google は parent を省くと一番上の階層へ移す。並べ替えでは今の親を渡し、サブタスクを親から外さない
+        ...(!toOtherList && current.parentId !== null && { parent: current.parentId }),
+        ...(toOtherList && { destinationTasklist: destinationListId }),
+        ...(previousId !== null && { previous: previousId }),
+      },
+      { notFound: toOtherList ? "destination task list not found" : "task or its new neighbor not found" },
+    );
+    const task = toExistingTask(moved, destinationListId);
+    c.header("Cache-Control", "no-store");
+    return c.json({ task } satisfies Schemas["TaskResponse"], 200);
+  };
+
+/** T6 DELETE /api/v1/lists/{listId}/tasks/{taskId} */
+export const deleteTask =
+  (now: Clock): Handler<AppEnv, "/:listId/:taskId"> =>
+  async (c) => {
+    const { listId, taskId } = c.req.param();
+    await new GoogleTasksClient(c.env, c.get("session"), now).delete(taskPath(listId, taskId));
+    return c.body(null, 204);
   };

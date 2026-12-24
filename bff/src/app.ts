@@ -7,7 +7,7 @@ import { appVersion } from "./middleware/app-version";
 import { bearerAuth } from "./middleware/bearer-auth";
 import { requestId } from "./middleware/request-id";
 import { type OperationId, ROUTES } from "./routes";
-import { createTask, getSnapshot, listTaskLists, updateTask } from "./tasks/handlers";
+import { createTask, deleteTask, getSnapshot, listTaskLists, moveTask, updateTask } from "./tasks/handlers";
 
 export type AppEnv = {
   Bindings: Env;
@@ -18,18 +18,9 @@ export type AppEnv = {
   };
 };
 
-/**
- * 未実装の印。501 は契約（openapi.yaml）にない一時的な状態で、実装フェーズで各ルートの中身に置き換える。
- * 形だけは契約の ErrorResponse に合わせ、code は INTERNAL にする。
- */
-const notImplemented =
-  (operationId: OperationId): Handler<AppEnv> =>
-  (c) =>
-    errorResponse(c, 501, "INTERNAL", `${operationId} is not implemented yet`);
-
 export function createApp({ now = Date.now }: { now?: Clock } = {}) {
   const app = new Hono<AppEnv>();
-  const handlers: Partial<Record<OperationId, Handler<AppEnv>>> = {
+  const handlers: Record<OperationId, Handler<AppEnv>> = {
     authGoogle: authGoogle(now),
     authRefresh: authRefresh(now),
     authSignout: authSignout(now),
@@ -37,6 +28,8 @@ export function createApp({ now = Date.now }: { now?: Clock } = {}) {
     listTaskLists: listTaskLists(now),
     createTask: createTask(now),
     updateTask: updateTask(now),
+    moveTask: moveTask(now),
+    deleteTask: deleteTask(now),
   };
 
   app.use("*", requestId());
@@ -44,7 +37,7 @@ export function createApp({ now = Date.now }: { now?: Clock } = {}) {
 
   for (const route of ROUTES) {
     if (route.auth === "bearer") app.on(route.method, route.path, bearerAuth(now));
-    app.on(route.method, route.path, handlers[route.operationId] ?? notImplemented(route.operationId));
+    app.on(route.method, route.path, handlers[route.operationId]);
   }
 
   app.notFound((c) => errorResponse(c, 404, "NOT_FOUND", "route not found"));
@@ -52,7 +45,7 @@ export function createApp({ now = Date.now }: { now?: Clock } = {}) {
   app.onError((err, c) => {
     if (err instanceof ApiError) return errorResponse(c, err.status, err.code, err.message, err.options);
     console.error(err);
-    return errorResponse(c, 500, "INTERNAL", "internal error");
+    return errorResponse(c, 500, "INTERNAL", "unexpected error");
   });
 
   return app;
