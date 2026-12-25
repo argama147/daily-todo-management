@@ -37,6 +37,10 @@ import com.argama147.todo.shared.model.DueCategory
 private val ListPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
 private val CardSpacing = Arrangement.spacedBy(8.dp)
 
+private const val LOADING_CARD_COUNT = 5
+private const val LOADING_TITLE_WIDTH = 0.7f
+private const val LOADING_LABEL_WIDTH = 0.4f
+
 /** 期限別の1区分 */
 @Composable
 internal fun DuePage(category: DueCategory, state: TasksUiState.Content) {
@@ -103,16 +107,16 @@ internal fun LoadingCards() {
             .clearAndSetSemantics { contentDescription = description },
         verticalArrangement = CardSpacing,
     ) {
-        listOf(0.72f, 0.56f, 0.8f, 0.48f, 0.64f).forEach { LoadingCard(titleWidth = it) }
+        repeat(LOADING_CARD_COUNT) { LoadingCard() }
     }
 }
 
 @Composable
-private fun LoadingCard(titleWidth: Float) {
+private fun LoadingCard() {
     Card(colors = taskCardColors(), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            LoadingBar(modifier = Modifier.fillMaxWidth(titleWidth).height(14.dp))
-            LoadingBar(modifier = Modifier.fillMaxWidth(titleWidth / 2).height(12.dp))
+            LoadingBar(modifier = Modifier.fillMaxWidth(LOADING_TITLE_WIDTH).height(14.dp))
+            LoadingBar(modifier = Modifier.fillMaxWidth(LOADING_LABEL_WIDTH).height(12.dp))
         }
     }
 }

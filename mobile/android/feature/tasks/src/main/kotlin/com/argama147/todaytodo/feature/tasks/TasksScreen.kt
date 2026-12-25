@@ -44,14 +44,6 @@ import com.argama147.todo.shared.model.DueCategory
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
-/** 一覧画面から出る操作 */
-internal data class TasksActions(
-    val refresh: () -> Unit = {},
-    val pullToRefresh: () -> Unit = {},
-    val tabShown: (DueCategory) -> Unit = {},
-    val messageShown: () -> Unit = {},
-)
-
 @Composable
 internal fun TasksScreen(state: TasksUiState, actions: TasksActions, modifier: Modifier = Modifier) {
     val snackbarHostState = remember { SnackbarHostState() }
