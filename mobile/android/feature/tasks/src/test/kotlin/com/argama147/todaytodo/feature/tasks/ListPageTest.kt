@@ -147,7 +147,7 @@ class ListPageTest {
     private fun startDrag(title: String, rows: Float) {
         val row = compose.onNodeWithText(title).getBoundsInRoot()
         val density = compose.density
-        val y = with(density) { (row.top + 24.dp).toPx() }
+        val y = with(density) { (row.top - list().getBoundsInRoot().top + 12.dp).toPx() }
         val distance = with(density) { ROW_HEIGHT.toPx() } * rows
         compose.mainClock.autoAdvance = false
         list().performTouchInput { down(Offset(centerX, y)) }
