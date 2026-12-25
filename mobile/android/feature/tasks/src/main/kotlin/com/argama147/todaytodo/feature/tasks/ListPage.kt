@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +41,9 @@ import kotlinx.datetime.LocalDate
 
 private const val CHEVRON_OPEN_DEGREES = 90f
 
+/** 並び順のボタンは、押せる範囲の分だけ上に余白を持つので、一覧の余白を減らす */
+private val ListPaddingWithMenu = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 12.dp)
+
 /** サブタスク1段分の字下げ */
 private val IndentPerDepth = 32.dp
 
@@ -52,7 +56,11 @@ internal fun ListPage(
     completedInitiallyOpen: Boolean = false,
 ) {
     var completedOpen by rememberSaveable { mutableStateOf(completedInitiallyOpen) }
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = ListPadding, verticalArrangement = CardSpacing) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = if (tab.active.isEmpty()) ListPadding else ListPaddingWithMenu,
+        verticalArrangement = CardSpacing,
+    ) {
         if (tab.active.isNotEmpty()) {
             item(key = "sort-order") { SortOrderMenu(tab.sortOrder, onSortOrderSelect) }
         }
