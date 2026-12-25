@@ -3,6 +3,7 @@ package com.argama147.todaytodo.feature.tasks
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -157,7 +158,9 @@ class ListPageTest {
         }
     }
 
-    private fun list(): SemanticsNodeInteraction = compose.onNode(hasScrollToIndexAction())
+    /** 横スワイプのページも番号で送れるので、その中にある一覧のほうを選ぶ */
+    private fun list(): SemanticsNodeInteraction =
+        compose.onNode(hasScrollToIndexAction() and !hasAnyDescendant(hasScrollToIndexAction()))
 
     private fun card(title: String, parent: String? = null) = TaskCardState(
         testTask(title).copy(parentId = parent?.let(::TaskId)),

@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: tmp-task-list-${{ github.ref }}
+  group: tmp-task-list-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   record:
