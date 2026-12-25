@@ -2,7 +2,7 @@
 
 「今日のタスク」の Android アプリです。画面（Compose）、ViewModel、Hilt での組み立て、Google の認可、通知を受け持ちます。設計の正は [../docs/design.md](../docs/design.md) です。
 
-今あるのは一覧画面の、期限別とリスト別の表示です（[../docs/tasks-screen.md](../docs/tasks-screen.md)）。サインインができるまでは BFF につながず、`:core:di` の `SampleBffApi` が返す架空のタスクで動きます。
+今あるのは一覧画面です（[../docs/tasks-screen.md](../docs/tasks-screen.md)）。サインインができるまでは BFF につながず、`:core:di` の `SampleBffApi` が返す架空のタスクで動きます。
 
 ## 中の作り
 
@@ -101,8 +101,9 @@ flowchart LR
 | --- | --- | --- |
 | ViewModel、フェイク | `:core:testing` の `FakeTaskRepositoryTest` | `todo.android.junit5`（feature には付いている） |
 | 画面の見た目 | `:core:designsystem` の `TodoThemeScreenshotTest` | `todo.android.screenshot` を足す |
+| 指の動きや時間で決まる画面の動き | `:feature:tasks` の `ListPageTest`、`MessageEffectTest` | `todo.android.screenshot` に加えて、`ui-test-junit4` と `ui-test-manifest` を足す |
 
-`@Test` は、ViewModel のテストでは `org.junit.jupiter.api.Test`、スクリーンショットのテストでは `org.junit.Test` です。Robolectric の安定版が JUnit 5 に対応していないためで、取り違えると正しく動きません。
+`@Test` は、ViewModel のテストでは `org.junit.jupiter.api.Test`、画面のテストでは `org.junit.Test` です。Robolectric の安定版が JUnit 5 に対応していないためで、取り違えると正しく動きません。
 
 ### ViewModel のテスト
 
