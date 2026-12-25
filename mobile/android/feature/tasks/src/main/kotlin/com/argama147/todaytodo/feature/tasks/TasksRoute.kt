@@ -26,6 +26,8 @@ fun TasksRoute(modifier: Modifier = Modifier, viewModel: TasksViewModel = hiltVi
             dueTabShown = viewModel::onDueTabShown,
             listTabShown = viewModel::onListTabShown,
             selectSortOrder = viewModel::onSortOrderSelected,
+            setCompleted = viewModel::onCompletedChanged,
+            moveTask = viewModel::onTaskMoved,
             messageShown = viewModel::onMessageShown,
         )
     }

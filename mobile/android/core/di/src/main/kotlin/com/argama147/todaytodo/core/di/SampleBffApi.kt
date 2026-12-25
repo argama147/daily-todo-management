@@ -6,6 +6,7 @@ import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskListId
 import com.argama147.todo.shared.network.BffApi
 import com.argama147.todo.shared.network.CreateTaskRequest
+import com.argama147.todo.shared.network.FieldChange
 import com.argama147.todo.shared.network.MoveTaskRequest
 import com.argama147.todo.shared.network.SnapshotDto
 import com.argama147.todo.shared.network.TaskDto
@@ -14,6 +15,8 @@ import com.argama147.todo.shared.network.TaskStatusDto
 import com.argama147.todo.shared.network.UpdateTaskRequest
 import com.argama147.todo.shared.network.UserDto
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.plus
@@ -26,15 +29,19 @@ import kotlin.time.Instant
 
 /**
  * 架空のタスクを返す仮の BFF。サインインができるまで、画面を動かして確かめるために使う。
- * 本物の BffApi をつないだら消す。操作（追加や変更）は、画面を作るときに足す。
+ * 変更はアプリが動いている間だけ残る。本物の BffApi をつないだら消す。追加や削除は、画面を作るときに足す。
  */
 internal class SampleBffApi(private val clock: Clock = Clock.System) : BffApi {
-    override suspend fun getSnapshot(completedMin: Instant?): SnapshotDto {
-        delay(RESPONSE_TIME)
+    private val mutex = Mutex()
+    private var tasks: List<TaskDto> = clock.now().let { now ->
+        sampleTasks.mapIndexed { index, task -> task.toDto(index, now) }
+    }
+
+    override suspend fun getSnapshot(completedMin: Instant?): SnapshotDto = respond {
         val now = clock.now()
-        return SnapshotDto(
+        SnapshotDto(
             lists = sampleLists.map { TaskListDto(TaskListId(it), it, now) },
-            tasks = sampleTasks.mapIndexed { index, task -> task.toDto(index, now) },
+            tasks = tasks,
             completedMin = completedMin,
             fetchedAt = now,
             truncated = false,
@@ -50,7 +57,7 @@ internal class SampleBffApi(private val clock: Clock = Clock.System) : BffApi {
         due = dueIn?.let { clock.todayIn(TimeZoneContext.System.currentTimeZone()) + DatePeriod(days = it) },
         completedAt = completedAgo?.let { now - it },
         parentId = parent?.let { title -> TaskId("sample-${sampleTasks.indexOfFirst { it.title == title }}") },
-        position = "$index".padStart(POSITION_LENGTH, '0'),
+        position = positionOf(index),
         updatedAt = now,
         etag = "",
         webViewLink = null,
@@ -61,15 +68,57 @@ internal class SampleBffApi(private val clock: Clock = Clock.System) : BffApi {
     override suspend fun createTask(listId: TaskListId, request: CreateTaskRequest): TaskDto = notReady()
 
     override suspend fun updateTask(listId: TaskListId, taskId: TaskId, request: UpdateTaskRequest): TaskDto =
-        notReady()
+        respond {
+            val now = clock.now()
+            val task = find(taskId)
+            val status = request.status.orKeep(task.status)
+            val changed = task.copy(
+                title = request.title.orKeep(task.title),
+                notes = request.notes.orKeep(task.notes),
+                due = request.due.orKeep(task.due),
+                status = status,
+                completedAt = if (status == TaskStatusDto.COMPLETED) task.completedAt ?: now else null,
+                updatedAt = now,
+            )
+            tasks = tasks.map { if (it.id == taskId) changed else it }
+            changed
+        }
 
-    override suspend fun moveTask(listId: TaskListId, taskId: TaskId, request: MoveTaskRequest): TaskDto = notReady()
+    /** 同じリストの中での並べ替えだけ。別のリストへの移動は、画面を作るときに足す */
+    override suspend fun moveTask(listId: TaskListId, taskId: TaskId, request: MoveTaskRequest): TaskDto = respond {
+        if (request.destinationListId != null) notReady()
+        val task = find(taskId)
+        val others = tasks
+            .filter { it.listId == listId && it.parentId == task.parentId && it.id != taskId }
+            .sortedBy { it.position }
+        val index = others.indexOfFirst { it.id == request.previousId } + 1
+        val positions = (others.take(index) + task + others.drop(index))
+            .withIndex()
+            .associate { (order, sibling) -> sibling.id to positionOf(order) }
+        tasks = tasks.map { it.copy(position = positions[it.id] ?: it.position) }
+        find(taskId)
+    }
 
     override suspend fun deleteTask(listId: TaskListId, taskId: TaskId): Unit = notReady()
 
     override suspend fun signIn(serverAuthCode: String): UserDto = notReady()
 
     override suspend fun signOut(): Unit = notReady()
+
+    private suspend fun <T> respond(block: () -> T): T {
+        delay(RESPONSE_TIME)
+        return mutex.withLock { block() }
+    }
+
+    private fun find(taskId: TaskId): TaskDto =
+        tasks.find { it.id == taskId } ?: throw AppException(AppError.NotFound)
+
+    private fun <T> FieldChange<T>.orKeep(current: T): T = when (this) {
+        FieldChange.Keep -> current
+        is FieldChange.To -> value
+    }
+
+    private fun positionOf(index: Int): String = "$index".padStart(POSITION_LENGTH, '0')
 
     private fun notReady(): Nothing = throw AppException(AppError.Unavailable)
 

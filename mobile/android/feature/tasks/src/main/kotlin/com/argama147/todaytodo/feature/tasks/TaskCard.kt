@@ -1,6 +1,7 @@
 package com.argama147.todaytodo.feature.tasks
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,13 +10,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -24,43 +32,96 @@ import com.argama147.todo.shared.model.TaskStatus
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 
-/** タスクのカード。カードの色はどのタブでも同じで、期限の札だけに区分の色を付ける。 */
+/**
+ * タスクのカード。カードの色はどのタブでも同じで、期限の札だけに区分の色を付ける。
+ *
+ * @param dragged 長押しでつかんでいる間だけ true。浮かせて見せる
+ */
 @Composable
-internal fun TaskCard(card: TaskCardState, today: LocalDate, modifier: Modifier = Modifier) {
+internal fun TaskCard(
+    card: TaskCardState,
+    today: LocalDate,
+    onCompletedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    dragged: Boolean = false,
+    accessibilityActions: List<CustomAccessibilityAction> = emptyList(),
+) {
     val task = card.task
     val completed = task.status == TaskStatus.COMPLETED
-    Card(colors = taskCardColors(), modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+    val elevation by animateDpAsState(if (dragged) 6.dp else 0.dp, label = "card-elevation")
+    Card(
+        colors = if (dragged) draggedCardColors() else taskCardColors(),
+        elevation = CardDefaults.cardElevation(defaultElevation = elevation),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(modifier = Modifier.padding(start = 4.dp, end = 16.dp)) {
+            CompletionButton(card, completed, onCompletedChange)
+            CardText(
+                card,
+                completed,
+                today,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics(mergeDescendants = true) { customActions = accessibilityActions },
+            )
+        }
+    }
+}
+
+/** 完了にする丸ボタン（W13）。完了したカードでは、未完了に戻す（W14） */
+@Composable
+private fun CompletionButton(card: TaskCardState, completed: Boolean, onCompletedChange: (Boolean) -> Unit) {
+    val title = card.task.title.ifBlank { stringResource(R.string.tasks_untitled) }
+    val colors = MaterialTheme.colorScheme
+    IconButton(onClick = { onCompletedChange(!completed) }) {
+        Icon(
+            painter = painterResource(if (completed) R.drawable.ic_check_circle else R.drawable.ic_circle),
+            contentDescription = stringResource(
+                if (completed) R.string.tasks_reopen else R.string.tasks_complete,
+                title,
+            ),
+            tint = when {
+                completed -> colors.primary
+                card.dueLabel == DueCategory.EXPIRED -> colors.error
+                else -> colors.outline
+            },
+        )
+    }
+}
+
+@Composable
+private fun CardText(card: TaskCardState, completed: Boolean, today: LocalDate, modifier: Modifier) {
+    val task = card.task
+    Column(
+        modifier = modifier.padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = task.title.ifBlank { stringResource(R.string.tasks_untitled) },
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (completed) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+            textDecoration = if (completed) TextDecoration.LineThrough else null,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val notes = task.notes.firstLine()
+        if (notes != null && !completed) {
             Text(
-                text = task.title.ifBlank { stringResource(R.string.tasks_untitled) },
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (completed) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
-                textDecoration = if (completed) TextDecoration.LineThrough else null,
-                maxLines = 2,
+                text = notes,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val notes = task.notes.firstLine()
-            if (notes != null && !completed) {
-                Text(
-                    text = notes,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (card.completedOn != null) {
-                Text(
-                    text = completedText(card.completedOn, today),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Labels(card, today)
         }
+        if (card.completedOn != null) {
+            Text(
+                text = completedText(card.completedOn, today),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Labels(card, today)
     }
 }
 
@@ -114,6 +175,10 @@ private fun Label(text: String, color: Color, contentColor: Color, modifier: Mod
 @Composable
 internal fun taskCardColors(): CardColors =
     CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+
+@Composable
+private fun draggedCardColors(): CardColors =
+    CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
 
 /** 期限の札の言葉。null は期限がないもの */
 @Composable

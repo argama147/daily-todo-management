@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -30,13 +31,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.argama147.todo.shared.model.ListSortOrder
+import com.argama147.todo.shared.model.TaskId
 import kotlinx.datetime.LocalDate
 
 private const val CHEVRON_OPEN_DEGREES = 90f
@@ -52,20 +57,39 @@ private val IndentPerDepth = 32.dp
 internal fun ListPage(
     tab: ListTab,
     today: LocalDate,
-    onSortOrderSelect: (ListSortOrder) -> Unit,
+    actions: TasksActions,
     completedInitiallyOpen: Boolean = false,
 ) {
     var completedOpen by rememberSaveable { mutableStateOf(completedInitiallyOpen) }
+    val listState = rememberLazyListState()
+    val reorder = rememberReorderState(tab.active, listState, onMove = actions.moveTask)
+    val canReorder = tab.sortOrder == ListSortOrder.MANUAL
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().reorderable(reorder, enabled = canReorder),
+        state = listState,
         contentPadding = if (tab.active.isEmpty()) ListPadding else ListPaddingWithMenu,
         verticalArrangement = CardSpacing,
     ) {
         if (tab.active.isNotEmpty()) {
-            item(key = "sort-order") { SortOrderMenu(tab.sortOrder, onSortOrderSelect) }
+            item(key = "sort-order") {
+                SortOrderMenu(tab.sortOrder, onSelect = { actions.selectSortOrder(tab.list.id, it) })
+            }
         }
-        items(tab.active, key = { it.task.id.value }) { card ->
-            TaskCard(card, today, modifier = Modifier.animateItem().padding(start = IndentPerDepth * card.depth))
+        items(reorder.cards, key = { it.task.id.value }) { card ->
+            val id = card.task.id
+            val moving = reorder.isMoving(id)
+            TaskCard(
+                card = card,
+                today = today,
+                onCompletedChange = { actions.setCompleted(id, it) },
+                modifier = Modifier
+                    .zIndex(if (moving) 1f else 0f)
+                    .then(if (moving) Modifier.animateItem(placementSpec = null) else Modifier.animateItem())
+                    .graphicsLayer { translationY = reorder.offsetOf(id) }
+                    .padding(start = IndentPerDepth * card.depth),
+                dragged = reorder.isDragged(id),
+                accessibilityActions = if (canReorder) moveActions(tab.active, id, actions.moveTask) else emptyList(),
+            )
         }
         if (tab.completed.isNotEmpty()) {
             item(key = "completed-header") {
@@ -78,7 +102,12 @@ internal fun ListPage(
             }
             if (completedOpen) {
                 items(tab.completed, key = { it.task.id.value }) { card ->
-                    TaskCard(card, today, modifier = Modifier.animateItem())
+                    TaskCard(
+                        card = card,
+                        today = today,
+                        onCompletedChange = { actions.setCompleted(card.task.id, it) },
+                        modifier = Modifier.animateItem(),
+                    )
                 }
             }
         } else if (tab.active.isEmpty()) {
@@ -86,6 +115,23 @@ internal fun ListPage(
                 Message(stringResource(R.string.tasks_empty_list), modifier = Modifier.fillParentMaxSize())
             }
         }
+    }
+}
+
+/** 画面読み上げでは長押しで動かせないので、1つずつ動かす操作を付ける */
+@Composable
+private fun moveActions(
+    cards: List<TaskCardState>,
+    id: TaskId,
+    onMove: (TaskId, previousId: TaskId?) -> Unit,
+): List<CustomAccessibilityAction> = listOf(
+    stringResource(R.string.tasks_move_up) to cards.movedUp(id),
+    stringResource(R.string.tasks_move_down) to cards.movedDown(id),
+).mapNotNull { (label, moved) ->
+    if (moved == null) return@mapNotNull null
+    CustomAccessibilityAction(label) {
+        onMove(id, moved.previousSiblingOf(id))
+        true
     }
 }
 

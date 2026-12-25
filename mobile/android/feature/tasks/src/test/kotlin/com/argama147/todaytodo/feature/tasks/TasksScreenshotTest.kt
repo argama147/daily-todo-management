@@ -4,9 +4,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import com.argama147.todaytodo.core.designsystem.TodoTheme
 import com.argama147.todaytodo.core.testing.testTask
+import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.DueCategory
 import com.argama147.todo.shared.model.ListSortOrder
 import com.argama147.todo.shared.model.Task
+import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskList
 import com.argama147.todo.shared.model.TaskListId
 import com.argama147.todo.shared.model.TaskStatus
@@ -91,6 +93,21 @@ class TasksScreenshotTest {
     @Test
     fun listNoLists() = capture("tasks_list_no_lists", listContent())
 
+    /** 完了にした直後（L3） */
+    @Test
+    fun completedMessage() = capture(
+        "tasks_message_completed",
+        listContent(shopping).copy(message = TasksMessage.Completed(TaskId("done"))),
+    )
+
+    /** 操作の失敗は、理由と次にすることを伝える（W13） */
+    @Test
+    fun failedMessage() = capture(
+        "tasks_message_failed",
+        listContent(shopping)
+            .copy(message = TasksMessage.OperationFailed(TaskAction.COMPLETE, AppError.Network)),
+    )
+
     /** リストが分かるまでは、タブを出さない */
     @Test
     fun listLoading() = capture("tasks_list_loading", TasksUiState.Loading(TasksTabs.ByList()))
@@ -102,7 +119,7 @@ class TasksScreenshotTest {
             ListPage(
                 house.copy(sortOrder = ListSortOrder.DUE_DATE, active = house.active.take(2)),
                 today,
-                onSortOrderSelect = {},
+                TasksActions(),
                 completedInitiallyOpen = true,
             )
         }

@@ -23,6 +23,24 @@
     <string name="tasks_completed_today">今日完了</string>
     <string name="tasks_completed_on">%1$sに完了</string>
 
+    <string name="tasks_complete">%1$sを完了にする</string>
+    <string name="tasks_reopen">%1$sを未完了に戻す</string>
+    <string name="tasks_move_up">上へ動かす</string>
+    <string name="tasks_move_down">下へ動かす</string>
+
+    <string name="tasks_message_completed">完了にしました</string>
+    <string name="tasks_undo">元に戻す</string>
+    <string name="tasks_complete_failed">完了にできませんでした</string>
+    <string name="tasks_reopen_failed">未完了に戻せませんでした</string>
+    <string name="tasks_reorder_failed">並べ替えられませんでした</string>
+    <string name="tasks_failed_with_reason">%1$s。%2$s</string>
+    <string name="tasks_reason_network">電波の届くところで、もう一度試してください</string>
+    <string name="tasks_reason_not_found">別の端末で削除されたタスクです</string>
+    <string name="tasks_reason_sign_in">もう一度サインインしてください</string>
+    <string name="tasks_reason_upgrade">アプリを更新してください</string>
+    <string name="tasks_reason_move_not_allowed">Google の制限で、このタスクは動かせません</string>
+    <string name="tasks_reason_later">時間をおいて、もう一度試してください</string>
+
     <string name="tasks_sort_manual">手動順</string>
     <string name="tasks_sort_due_date">期限順</string>
     <string name="tasks_completed_section">完了（%1$d件）</string>

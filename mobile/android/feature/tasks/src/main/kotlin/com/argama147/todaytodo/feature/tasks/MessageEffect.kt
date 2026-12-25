@@ -1,0 +1,100 @@
+package com.argama147.todaytodo.feature.tasks
+
+import androidx.annotation.StringRes
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.res.stringResource
+import com.argama147.todo.shared.model.AppError
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** 完了の「元に戻す」を出す時間（L3）。SnackbarDuration には5秒がない */
+private const val UNDO_MILLIS = 5_000L
+
+/** [message] を Snackbar で出す。出している間に次が来たら、すぐ入れ替える */
+@Composable
+internal fun MessageEffect(message: TasksMessage?, snackbarHostState: SnackbarHostState, actions: TasksActions) {
+    if (message == null) return
+    val text = textOf(message)
+    val actionLabel = when (message) {
+        TasksMessage.RefreshFailed -> stringResource(R.string.tasks_retry)
+        is TasksMessage.Completed -> stringResource(R.string.tasks_undo)
+        is TasksMessage.OperationFailed -> null
+    }
+    // 画面読み上げなどで、長く出す設定にしている人には合わせる
+    val undoMillis = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
+        originalTimeoutMillis = UNDO_MILLIS,
+        containsText = true,
+        containsControls = true,
+    ) ?: UNDO_MILLIS
+    val currentActions by rememberUpdatedState(actions)
+    LaunchedEffect(message) {
+        val result = if (message is TasksMessage.Completed) {
+            withTimeoutOrNull(undoMillis) {
+                snackbarHostState.showSnackbar(text, actionLabel, duration = SnackbarDuration.Indefinite)
+            }
+        } else {
+            snackbarHostState.showSnackbar(text, actionLabel, duration = SnackbarDuration.Long)
+        }
+        when {
+            result != SnackbarResult.ActionPerformed -> currentActions.messageShown()
+            message is TasksMessage.Completed -> currentActions.setCompleted(message.taskId, false)
+            else -> currentActions.refresh()
+        }
+    }
+}
+
+@Composable
+private fun textOf(message: TasksMessage): String = when (message) {
+    TasksMessage.RefreshFailed -> stringResource(R.string.tasks_refresh_failed)
+
+    is TasksMessage.Completed -> stringResource(R.string.tasks_message_completed)
+
+    is TasksMessage.OperationFailed -> stringResource(
+        R.string.tasks_failed_with_reason,
+        stringResource(message.operation.failedRes),
+        stringResource(message.reason.adviceRes),
+    )
+}
+
+@get:StringRes
+private val TaskAction.failedRes: Int
+    get() = when (this) {
+        TaskAction.COMPLETE -> R.string.tasks_complete_failed
+        TaskAction.REOPEN -> R.string.tasks_reopen_failed
+        TaskAction.REORDER -> R.string.tasks_reorder_failed
+    }
+
+/** 失敗の理由ごとの、次にすること */
+@get:StringRes
+private val AppError.adviceRes: Int
+    get() = when (this) {
+        AppError.Network -> R.string.tasks_reason_network
+
+        AppError.NotFound -> R.string.tasks_reason_not_found
+
+        AppError.MoveNotAllowed -> R.string.tasks_reason_move_not_allowed
+
+        AppError.UpgradeRequired -> R.string.tasks_reason_upgrade
+
+        AppError.Unauthenticated,
+        AppError.SessionExpired,
+        AppError.ReauthRequired,
+        AppError.AuthCodeInvalid,
+        AppError.ScopeMissing,
+        -> R.string.tasks_reason_sign_in
+
+        AppError.Conflict,
+        AppError.Internal,
+        AppError.Unavailable,
+        AppError.Unexpected,
+        AppError.UpstreamError,
+        is AppError.InvalidArgument,
+        is AppError.RateLimited,
+        -> R.string.tasks_reason_later
+    }

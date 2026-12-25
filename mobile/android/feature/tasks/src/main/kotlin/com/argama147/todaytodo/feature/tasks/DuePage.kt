@@ -44,14 +44,19 @@ private const val LOADING_LABEL_WIDTH = 0.4f
 
 /** 期限別の1区分 */
 @Composable
-internal fun DuePage(tab: DueTab, nothingForToday: Boolean, today: LocalDate) {
+internal fun DuePage(tab: DueTab, nothingForToday: Boolean, today: LocalDate, actions: TasksActions) {
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = ListPadding, verticalArrangement = CardSpacing) {
         if (tab.cards.isEmpty()) {
             // 空のときも引っ張って更新できるように、一覧の中に置く
             item { Message(emptyText(tab.category, nothingForToday), modifier = Modifier.fillParentMaxSize()) }
         }
         items(tab.cards, key = { it.task.id.value }) { card ->
-            TaskCard(card, today, modifier = Modifier.animateItem())
+            TaskCard(
+                card = card,
+                today = today,
+                onCompletedChange = { actions.setCompleted(card.task.id, it) },
+                modifier = Modifier.animateItem(),
+            )
         }
     }
 }
@@ -114,9 +119,12 @@ internal fun LoadingCards() {
 @Composable
 private fun LoadingCard() {
     Card(colors = taskCardColors(), modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            LoadingBar(modifier = Modifier.fillMaxWidth(LOADING_TITLE_WIDTH).height(14.dp))
-            LoadingBar(modifier = Modifier.fillMaxWidth(LOADING_LABEL_WIDTH).height(12.dp))
+        Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            LoadingBar(modifier = Modifier.size(24.dp))
+            Column(modifier = Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LoadingBar(modifier = Modifier.fillMaxWidth(LOADING_TITLE_WIDTH).height(14.dp))
+                LoadingBar(modifier = Modifier.fillMaxWidth(LOADING_LABEL_WIDTH).height(12.dp))
+            }
         }
     }
 }

@@ -2,6 +2,7 @@ package com.argama147.todaytodo.feature.tasks
 
 import com.argama147.todo.shared.model.DueCategory
 import com.argama147.todo.shared.model.ListSortOrder
+import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskListId
 import com.argama147.todo.shared.model.ViewMode
 
@@ -13,5 +14,9 @@ internal data class TasksActions(
     val dueTabShown: (DueCategory) -> Unit = {},
     val listTabShown: (TaskListId) -> Unit = {},
     val selectSortOrder: (TaskListId, ListSortOrder) -> Unit = { _, _ -> },
+    /** 完了にするか、未完了に戻す */
+    val setCompleted: (TaskId, completed: Boolean) -> Unit = { _, _ -> },
+    /** 同じ親の中で、previousId の直後に置く。null なら先頭 */
+    val moveTask: (TaskId, previousId: TaskId?) -> Unit = { _, _ -> },
     val messageShown: () -> Unit = {},
 )
