@@ -2,7 +2,7 @@
 
 「今日のタスク」の Android アプリです。画面（Compose）、ViewModel、Hilt での組み立て、Google の認可、通知を受け持ちます。設計の正は [../docs/design.md](../docs/design.md) です。
 
-今あるのは骨組みだけで、起動するとライトかダークの空の画面が出ます。画面は feature ごとに足していきます。
+今あるのは一覧画面の期限別の表示です（[../docs/tasks-screen.md](../docs/tasks-screen.md)）。サインインができるまでは BFF につながず、`:core:di` の `SampleBffApi` が返す架空のタスクで動きます。
 
 ## 中の作り
 
@@ -10,7 +10,8 @@
 flowchart TD
   app[":app<br/>起動、画面の切り替え"]
   subgraph feature["feature"]
-    f["signin・tasks・taskdetail<br/>settings・history"]
+    t["tasks<br/>一覧画面"]
+    f["signin・taskdetail<br/>settings・history"]
   end
   subgraph core["core"]
     ds[":core:designsystem<br/>テーマと部品"]
@@ -23,17 +24,17 @@ flowchart TD
     data[":data"]
     network[":network"]
   end
-  app --> f & ds & di & noti
-  f --> ds & data
-  f -. "テストだけ" .-> test
+  app --> t & f & ds & di & noti
+  t & f --> ds & data
+  t & f -. "テストだけ" .-> test
   di --> auth & data & network
   noti --> data
   auth --> network
   test --> data
   classDef now stroke:#3b82f6,stroke-width:3px
   classDef later stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
-  class app,ds,data,network now
-  class f,di,noti,auth,test later
+  class app,t,ds,di,test,data,network now
+  class f,noti,auth later
 ```
 
 青い枠はコードがあるもの、灰色の点線の枠は依存だけをつないだ空のモジュールです。
