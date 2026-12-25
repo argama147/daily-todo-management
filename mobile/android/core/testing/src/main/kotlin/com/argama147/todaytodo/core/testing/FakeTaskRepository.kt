@@ -32,10 +32,17 @@ class FakeTaskRepository(initial: TaskSnapshot? = null) : TaskRepository {
     /** 入れておくと、null に戻すまで、操作がこの理由で失敗する */
     var failure: AppError? = null
 
+    /** 入れておくと、complete するまで [refresh] が終わらない。更新している間の状態を確かめるときに使う */
+    var refreshGate: CompletableDeferred<Unit>? = null
+
     private val pendingDeletes = mutableMapOf<TaskId, CompletableDeferred<DeleteOutcome>>()
     private var createdCount = 0
 
-    override suspend fun refresh(): Result<Unit> = call(TaskCall.Refresh) { }
+    override suspend fun refresh(): Result<Unit> {
+        calls += TaskCall.Refresh
+        refreshGate?.await()
+        return result { }
+    }
 
     override suspend fun createTask(
         listId: TaskListId,
