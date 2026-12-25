@@ -15,7 +15,7 @@ import com.argama147.todo.shared.network.UpdateTaskRequest
 import com.argama147.todo.shared.network.UserDto
 import kotlinx.coroutines.delay
 import kotlinx.datetime.DatePeriod
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.plus
 import kotlinx.datetime.todayIn
 import kotlin.time.Clock
@@ -47,7 +47,7 @@ internal class SampleBffApi(private val clock: Clock = Clock.System) : BffApi {
         title = title,
         notes = notes,
         status = if (completedAgo == null) TaskStatusDto.NEEDS_ACTION else TaskStatusDto.COMPLETED,
-        due = dueIn?.let { clock.todayIn(TimeZone.currentSystemDefault()) + DatePeriod(days = it) },
+        due = dueIn?.let { clock.todayIn(TimeZoneContext.System.currentTimeZone()) + DatePeriod(days = it) },
         completedAt = completedAgo?.let { now - it },
         parentId = parent?.let { title -> TaskId("sample-${sampleTasks.indexOfFirst { it.title == title }}") },
         position = "$index".padStart(POSITION_LENGTH, '0'),

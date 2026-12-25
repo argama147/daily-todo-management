@@ -1,20 +1,23 @@
 package com.argama147.todaytodo.feature.tasks
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -127,13 +130,23 @@ private fun DueTabRow(tabs: List<DueTab>, pagerState: PagerState) {
             Tab(
                 selected = index == pagerState.currentPage,
                 onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                text = {
-                    BadgedBox(badge = { CountBadge(tab.count, urgent = tab.category == DueCategory.EXPIRED) }) {
-                        Text(stringResource(tab.category.labelRes))
-                    }
-                },
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = { DueTabLabel(tab) },
             )
         }
+    }
+}
+
+/** 区分の名前と、右上の件数。名前が2文字だと BadgedBox では件数が文字に重なるので、横に並べる */
+@Composable
+private fun DueTabLabel(tab: DueTab) {
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(tab.category.labelRes))
+        CountBadge(
+            count = tab.count,
+            urgent = tab.category == DueCategory.EXPIRED,
+            modifier = Modifier.offset(y = (-4).dp),
+        )
     }
 }
 

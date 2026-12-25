@@ -20,7 +20,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -35,7 +35,7 @@ class TasksViewModelTest {
     val mainDispatcher = MainDispatcherExtension()
 
     private val today = LocalDate(2026, 12, 24)
-    private var deviceDate = DeviceDate(today, TimeZone.of("Asia/Tokyo"))
+    private var deviceDate = DeviceDate(today, TimeZoneContext.System.get("Asia/Tokyo"))
 
     private val expired = testTask("expired", due = LocalDate(2026, 12, 20))
     private val milk = testTask("milk", due = today)

@@ -403,7 +403,7 @@ Google の access\_token と refresh\_token は端末に置きません。Web �
 ### Compose UI
 
 - Material 3 でライトとダークの両テーマを用意する。区分やリストのタブは PrimaryScrollableTabRow と HorizontalPager で切り替え、上のバーで期限別とリスト別を切り替える。一覧画面の状態と表示の決まりは [tasks-screen.md](tasks-screen.md) にまとめる
-- タブの件数は BadgedBox でドットと数字を出す。100件以上は「99+」、0件は何も出さず、期限切れだけ error の色にする
+- タブの件数は、区分の名前の右上に Badge でドットと数字を出す（BadgedBox では2文字の名前に重なる）。100件以上は「99+」、0件は何も出さず、期限切れだけ error の色にする
 - カードをタップすると詳細ダイアログを開く。スマホでは全画面、広い画面では中央の小さいダイアログにし、WindowSizeClass で切り替える。各項目は確定したらすぐ保存する
 - 追加は ModalBottomSheet、期限は DatePicker（日付だけ）。追加時の期限の初期値は表示中の区分に合わせる
 - リスト別の手動順のときだけ、長押しでカードをドラッグして並べ替える
