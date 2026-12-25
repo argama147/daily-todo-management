@@ -81,7 +81,9 @@ jobs:
           xy=$(pos 玄関の電球を替えるを完了にする); echo "TAP complete $xy"; $adb shell input tap $xy; sleep 0.8; shot run2-completed
           tap 元に戻す; shot run3-undone
           set -- $(pos 大掃除); x=$1; y=$2; set -- $(pos 図書館の本を返す); echo "TAP drag $x $y $2"
-          $adb shell input draganddrop $x $y $x $(($2 + 60)) 4000 & sleep 3.5; shot run4-dragging; wait %1; sleep 0.5; shot run5-dropped; sleep 4; shot run6-refetched
+          d=$(( ($2 + 60 - y) / 8 ))
+          $adb shell "input motionevent DOWN $x $y; sleep 1; for i in 1 2 3 4; do input motionevent MOVE $x \$(($y + $d * \$i)); done"; shot run4-dragging
+          $adb shell "for i in 5 6 7 8; do input motionevent MOVE $x \$(($y + $d * \$i)); done; sleep 1; input motionevent UP $x $(($y + $d * 8))"; sleep 0.3; shot run5-dropped; sleep 4; shot run6-refetched
           xy=$(pos 再配達を頼むを完了にする); $adb shell input tap $xy; sleep 8; shot run7-after5s
           tap 期限別; tap 完了; shot run8-due-completed
           $adb logcat -b crash -d | sed 's/^/CRASH /'
