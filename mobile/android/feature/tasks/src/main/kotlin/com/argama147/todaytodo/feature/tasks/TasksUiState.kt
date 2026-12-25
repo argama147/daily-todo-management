@@ -1,38 +1,28 @@
 package com.argama147.todaytodo.feature.tasks
 
 import com.argama147.todo.shared.model.DueCategory
+import com.argama147.todo.shared.model.ListSortOrder
 import com.argama147.todo.shared.model.Task
+import com.argama147.todo.shared.model.TaskList
+import com.argama147.todo.shared.model.TaskListId
+import com.argama147.todo.shared.model.ViewMode
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
-/** 一覧画面の状態。タブは、一覧がまだないときも出す。 */
+/** 一覧画面の状態。表示方式と、分かっているタブは、一覧がまだないときも出す。 */
 sealed interface TasksUiState {
-    /** 出す区分。タブの順 */
-    val tabs: List<DueTab>
+    /** 選んでいる表示方式と、そのタブ。設定を読み終わるまでは null */
+    val tabs: TasksTabs?
 
-    /** はじめに開くタブ。その後にどのタブを見ているかは、画面が持つ */
-    val initialTab: DueCategory?
-
-    /** 前回の一覧がなく、取得を待っている。設定を読み終わるまでは [tabs] も空 */
-    data class Loading(
-        override val tabs: List<DueTab> = emptyList(),
-        override val initialTab: DueCategory? = null,
-    ) : TasksUiState
+    /** 前回の一覧がなく、取得を待っている */
+    data class Loading(override val tabs: TasksTabs? = null) : TasksUiState
 
     /** 前回の一覧がなく、取得もできなかった */
-    data class Failed(
-        override val tabs: List<DueTab>,
-        override val initialTab: DueCategory?,
-    ) : TasksUiState
+    data class Failed(override val tabs: TasksTabs) : TasksUiState
 
     data class Content(
-        override val tabs: List<DueTab>,
-        override val initialTab: DueCategory?,
-        /** [tabs] の区分ごとに並べるカード */
-        val cards: Map<DueCategory, List<TaskCardState>>,
+        override val tabs: TasksTabs,
         val today: LocalDate,
-        /** 本日・期限切れ・完了のどれにもタスクがない（W10） */
-        val nothingForToday: Boolean,
         /** 前回の内容を出している間だけ、その取得した時刻 */
         val staleSince: LocalDateTime? = null,
         /** 1,000件を超えて打ち切られたリストがある（D4） */
@@ -42,10 +32,59 @@ sealed interface TasksUiState {
     ) : TasksUiState
 }
 
-/** 期限別のタブと件数。「99+」にするのは画面側 */
-data class DueTab(val category: DueCategory, val count: Int = 0)
+/** 表示方式ごとのタブ。はじめに開くタブだけを決め、その後にどのタブを見ているかは画面が持つ。 */
+sealed interface TasksTabs {
+    val viewMode: ViewMode
 
-data class TaskCardState(val task: Task, val listTitle: String)
+    /** 期限別 */
+    data class ByDue(
+        val tabs: List<DueTab>,
+        val initialTab: DueCategory?,
+        /** 本日・期限切れ・完了のどれにもタスクがない（W10） */
+        val nothingForToday: Boolean = false,
+    ) : TasksTabs {
+        override val viewMode get() = ViewMode.BY_DUE
+    }
+
+    /** リスト別。一覧を取得するまでは [tabs] が空 */
+    data class ByList(
+        val tabs: List<ListTab> = emptyList(),
+        val initialTab: TaskListId? = null,
+    ) : TasksTabs {
+        override val viewMode get() = ViewMode.BY_LIST
+    }
+}
+
+/** 期限別の1区分と、そこに並べるカード */
+data class DueTab(val category: DueCategory, val cards: List<TaskCardState> = emptyList()) {
+    /** タブの件数。「99+」にするのは画面側 */
+    val count: Int get() = cards.size
+}
+
+/** リスト別の1リストと、そこに並べるカード */
+data class ListTab(
+    val list: TaskList,
+    val sortOrder: ListSortOrder,
+    /** 未完了。サブタスクは親のすぐ下に続く */
+    val active: List<TaskCardState>,
+    /** 「完了（N件）」に畳んでおくもの */
+    val completed: List<TaskCardState>,
+) {
+    /** タブの件数。未完了だけを数える */
+    val count: Int get() = active.size
+}
+
+data class TaskCardState(
+    val task: Task,
+    /** リスト別ではタブで分かるので null */
+    val listTitle: String? = null,
+    /** 期限の札に出す区分。札を出さないときは null */
+    val dueLabel: DueCategory? = null,
+    /** 完了した日。リスト別の「完了」に畳んだカードだけに出す */
+    val completedOn: LocalDate? = null,
+    /** 字下げの深さ。サブタスクは 1 から */
+    val depth: Int = 0,
+)
 
 /** 更新を始めたきっかけ。見せ方が変わる */
 enum class RefreshTrigger {

@@ -2,7 +2,7 @@
 
 「今日のタスク」の Android アプリです。画面（Compose）、ViewModel、Hilt での組み立て、Google の認可、通知を受け持ちます。設計の正は [../docs/design.md](../docs/design.md) です。
 
-今あるのは一覧画面の期限別の表示です（[../docs/tasks-screen.md](../docs/tasks-screen.md)）。サインインができるまでは BFF につながず、`:core:di` の `SampleBffApi` が返す架空のタスクで動きます。
+今あるのは一覧画面の、期限別とリスト別の表示です（[../docs/tasks-screen.md](../docs/tasks-screen.md)）。サインインができるまでは BFF につながず、`:core:di` の `SampleBffApi` が返す架空のタスクで動きます。
 
 ## 中の作り
 

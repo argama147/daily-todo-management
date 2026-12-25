@@ -1,5 +1,6 @@
 package com.argama147.todaytodo.feature.tasks
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -20,6 +23,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -41,11 +47,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.argama147.todaytodo.core.designsystem.CountBadge
 import com.argama147.todo.shared.model.DueCategory
+import com.argama147.todo.shared.model.ViewMode
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 
 @Composable
 internal fun TasksScreen(state: TasksUiState, actions: TasksActions, modifier: Modifier = Modifier) {
@@ -54,17 +63,18 @@ internal fun TasksScreen(state: TasksUiState, actions: TasksActions, modifier: M
 
     Scaffold(
         modifier = modifier,
-        topBar = { TasksTopBar(onRefresh = actions.refresh) },
+        topBar = { TasksTopBar(state.tabs?.viewMode, actions) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-            when {
-                state.tabs.isNotEmpty() -> {
-                    // 出す区分が変わったら、ページの番号が別の区分を指さないように作り直す
-                    key(state.tabs.map { it.category }) { DuePager(state, actions) }
-                }
+            // 出すタブが変わったら、ページの番号が別のタブを指さないように作り直す
+            when (val tabs = state.tabs) {
+                // 設定を読み終わるまでの一瞬。表示方式が分からないので、何も出さない
+                null -> Unit
 
-                state is TasksUiState.Content -> Message(stringResource(R.string.tasks_empty_no_tabs))
+                is TasksTabs.ByDue -> key(tabs.tabs.map { it.category }) { DuePager(tabs, state, actions) }
+
+                is TasksTabs.ByList -> key(tabs.tabs.map { it.list.id }) { ListPager(tabs, state, actions) }
             }
         }
     }
@@ -72,10 +82,10 @@ internal fun TasksScreen(state: TasksUiState, actions: TasksActions, modifier: M
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TasksTopBar(onRefresh: () -> Unit) {
+private fun TasksTopBar(viewMode: ViewMode?, actions: TasksActions) {
     var menuOpen by remember { mutableStateOf(false) }
     TopAppBar(
-        title = { Text(stringResource(R.string.tasks_title)) },
+        title = { ViewModeSwitch(viewMode, onSelect = actions.selectViewMode) },
         actions = {
             Box {
                 IconButton(onClick = { menuOpen = true }) {
@@ -86,7 +96,7 @@ private fun TasksTopBar(onRefresh: () -> Unit) {
                         text = { Text(stringResource(R.string.tasks_refresh)) },
                         onClick = {
                             menuOpen = false
-                            onRefresh()
+                            actions.refresh()
                         },
                     )
                 }
@@ -95,26 +105,109 @@ private fun TasksTopBar(onRefresh: () -> Unit) {
     )
 }
 
-/** 区分のタブと、横スワイプで移るページ */
+/** 期限別とリスト別の切り替え（L1） */
 @Composable
-private fun DuePager(state: TasksUiState, actions: TasksActions) {
-    val tabs = state.tabs
-    val pagerState = rememberPagerState(
-        initialPage = tabs.indexOfFirst { it.category == state.initialTab }.coerceAtLeast(0),
-    ) { tabs.size }
+private fun ViewModeSwitch(selected: ViewMode?, onSelect: (ViewMode) -> Unit) {
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.width(232.dp)) {
+        ViewMode.entries.forEachIndexed { index, viewMode ->
+            SegmentedButton(
+                selected = viewMode == selected,
+                onClick = { onSelect(viewMode) },
+                shape = SegmentedButtonDefaults.itemShape(index, ViewMode.entries.size),
+                icon = {},
+            ) {
+                Text(stringResource(viewMode.labelRes))
+            }
+        }
+    }
+}
 
-    val currentTabs by rememberUpdatedState(tabs)
-    val tabShown by rememberUpdatedState(actions.tabShown)
+@get:StringRes
+private val ViewMode.labelRes: Int
+    get() = when (this) {
+        ViewMode.BY_DUE -> R.string.tasks_view_by_due
+        ViewMode.BY_LIST -> R.string.tasks_view_by_list
+    }
+
+@Composable
+private fun DuePager(tabs: TasksTabs.ByDue, state: TasksUiState, actions: TasksActions) {
+    TasksPager(
+        tabs = tabs.tabs.map {
+            PageTab(
+                key = it.category.name,
+                label = stringResource(it.category.labelRes),
+                count = it.count,
+                urgent = it.category == DueCategory.EXPIRED,
+            )
+        },
+        initialPage = tabs.tabs.indexOfFirst { it.category == tabs.initialTab },
+        emptyText = stringResource(R.string.tasks_empty_no_tabs),
+        onTabShown = { actions.dueTabShown(tabs.tabs[it].category) },
+        state = state,
+        actions = actions,
+    ) { page, today -> DuePage(tabs.tabs[page], tabs.nothingForToday, today) }
+}
+
+@Composable
+private fun ListPager(tabs: TasksTabs.ByList, state: TasksUiState, actions: TasksActions) {
+    TasksPager(
+        tabs = tabs.tabs.map { tab ->
+            PageTab(
+                key = tab.list.id.value,
+                label = tab.list.title.ifBlank { stringResource(R.string.tasks_untitled_list) },
+                count = tab.count,
+            )
+        },
+        initialPage = tabs.tabs.indexOfFirst { it.list.id == tabs.initialTab },
+        emptyText = stringResource(R.string.tasks_empty_no_lists),
+        onTabShown = { actions.listTabShown(tabs.tabs[it].list.id) },
+        state = state,
+        actions = actions,
+    ) { page, today ->
+        val tab = tabs.tabs[page]
+        ListPage(tab, today, onSortOrderSelect = { actions.selectSortOrder(tab.list.id, it) })
+    }
+}
+
+/** タブ1つの見出し。[key] は、同じ表示方式の中で重ならないもの */
+private data class PageTab(val key: String, val label: String, val count: Int, val urgent: Boolean = false)
+
+/**
+ * タブと、横スワイプで移るページ。どちらの表示方式でも同じ。
+ *
+ * @param emptyText 一覧はあるのに、出すタブが1つもないときの言葉
+ * @param page 一覧があるときの中身。引数はタブの番号と今日
+ */
+@Composable
+private fun TasksPager(
+    tabs: List<PageTab>,
+    initialPage: Int,
+    emptyText: String,
+    onTabShown: (Int) -> Unit,
+    state: TasksUiState,
+    actions: TasksActions,
+    page: @Composable (Int, LocalDate) -> Unit,
+) {
+    val pagerState = rememberPagerState(initialPage.coerceAtLeast(0)) { tabs.size }
+    val currentOnTabShown by rememberUpdatedState(onTabShown)
     LaunchedEffect(pagerState) {
         // 最初の1つは開いたときのタブなので、覚え直さない
-        snapshotFlow { pagerState.settledPage }.drop(1).collect { tabShown(currentTabs[it].category) }
+        snapshotFlow { pagerState.settledPage }.drop(1).collect { currentOnTabShown(it) }
     }
 
     Column {
-        DueTabRow(tabs, pagerState)
+        if (tabs.isNotEmpty()) TasksTabRow(tabs, pagerState)
         if (state is TasksUiState.Content) Notices(state)
         Box {
-            RefreshablePages(state, pagerState, actions)
+            RefreshBox(state, actions) {
+                if (tabs.isEmpty()) {
+                    PageBody(state, actions) { Message(emptyText, modifier = Modifier.scrollableMessage()) }
+                } else {
+                    HorizontalPager(state = pagerState, key = { tabs[it].key }) { index ->
+                        PageBody(state, actions) { today -> page(index, today) }
+                    }
+                }
+            }
             if (state is TasksUiState.Content && state.refreshing == RefreshTrigger.AUTO) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter))
             }
@@ -123,7 +216,7 @@ private fun DuePager(state: TasksUiState, actions: TasksActions) {
 }
 
 @Composable
-private fun DueTabRow(tabs: List<DueTab>, pagerState: PagerState) {
+private fun TasksTabRow(tabs: List<PageTab>, pagerState: PagerState) {
     val scope = rememberCoroutineScope()
     PrimaryScrollableTabRow(selectedTabIndex = pagerState.currentPage, edgePadding = 0.dp) {
         tabs.forEachIndexed { index, tab ->
@@ -131,40 +224,42 @@ private fun DueTabRow(tabs: List<DueTab>, pagerState: PagerState) {
                 selected = index == pagerState.currentPage,
                 onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
                 unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                text = { DueTabLabel(tab) },
+                text = { TabLabel(tab) },
             )
         }
     }
 }
 
-/** 区分の名前と、右上の件数。名前が2文字だと BadgedBox では件数が文字に重なるので、横に並べる */
+/** タブの名前と、右上の件数。名前が2文字だと BadgedBox では件数が文字に重なるので、横に並べる */
 @Composable
-private fun DueTabLabel(tab: DueTab) {
+private fun TabLabel(tab: PageTab) {
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(stringResource(tab.category.labelRes))
-        CountBadge(
-            count = tab.count,
-            urgent = tab.category == DueCategory.EXPIRED,
-            modifier = Modifier.offset(y = (-4).dp),
+        Text(
+            text = tab.label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 200.dp),
         )
+        CountBadge(count = tab.count, urgent = tab.urgent, modifier = Modifier.offset(y = (-4).dp))
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RefreshablePages(state: TasksUiState, pagerState: PagerState, actions: TasksActions) {
+private fun RefreshBox(state: TasksUiState, actions: TasksActions, content: @Composable () -> Unit) {
     PullToRefreshBox(
         isRefreshing = (state as? TasksUiState.Content)?.refreshing == RefreshTrigger.PULL,
         onRefresh = actions.pullToRefresh,
-    ) {
-        HorizontalPager(state = pagerState, key = { state.tabs[it].category }) { page ->
-            val category = state.tabs[page].category
-            when (state) {
-                is TasksUiState.Loading -> LoadingCards()
-                is TasksUiState.Failed -> LoadFailed(onRetry = actions.refresh)
-                is TasksUiState.Content -> DuePage(category, state)
-            }
-        }
+    ) { content() }
+}
+
+/** 一覧がないときは、どのタブでも読み込み中か失敗を出す */
+@Composable
+private fun PageBody(state: TasksUiState, actions: TasksActions, content: @Composable (LocalDate) -> Unit) {
+    when (state) {
+        is TasksUiState.Loading -> LoadingCards()
+        is TasksUiState.Failed -> LoadFailed(onRetry = actions.refresh)
+        is TasksUiState.Content -> content(state.today)
     }
 }
 

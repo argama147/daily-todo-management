@@ -24,9 +24,9 @@ import com.argama147.todo.shared.model.TaskStatus
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 
-/** タスクのカード。カードの色はどの区分でも同じで、期限の札だけに区分の色を付ける。 */
+/** タスクのカード。カードの色はどのタブでも同じで、期限の札だけに区分の色を付ける。 */
 @Composable
-internal fun TaskCard(card: TaskCardState, category: DueCategory, today: LocalDate, modifier: Modifier = Modifier) {
+internal fun TaskCard(card: TaskCardState, today: LocalDate, modifier: Modifier = Modifier) {
     val task = card.task
     val completed = task.status == TaskStatus.COMPLETED
     Card(colors = taskCardColors(), modifier = modifier.fillMaxWidth()) {
@@ -52,34 +52,49 @@ internal fun TaskCard(card: TaskCardState, category: DueCategory, today: LocalDa
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Labels(card, category, today)
+            if (card.completedOn != null) {
+                Text(
+                    text = completedText(card.completedOn, today),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Labels(card, today)
         }
     }
 }
 
 /** リスト名と期限の札 */
 @Composable
-private fun Labels(card: TaskCardState, category: DueCategory, today: LocalDate) {
-    val colors = MaterialTheme.colorScheme
+private fun Labels(card: TaskCardState, today: LocalDate) {
+    val due = card.dueLabel?.let { dueText(it, card.task.due, today) }
+    if (card.listTitle == null && due == null) return
     Row(modifier = Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Label(
-            text = card.listTitle.ifBlank { stringResource(R.string.tasks_untitled_list) },
-            color = colors.surfaceContainerHighest,
-            contentColor = colors.onSurfaceVariant,
-            // リスト名が長いときは、期限のほうを残す
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        val due = dueText(category, card.task.due, today)
-        if (due != null) {
-            when (category) {
-                DueCategory.EXPIRED -> Label(due, colors.errorContainer, colors.onErrorContainer)
-
-                DueCategory.TOMORROW, DueCategory.DAY_AFTER_TOMORROW ->
-                    Label(due, colors.tertiaryContainer, colors.onTertiaryContainer)
-
-                else -> Label(due, colors.secondaryContainer, colors.onSecondaryContainer)
-            }
+        if (card.listTitle != null) {
+            Label(
+                text = card.listTitle.ifBlank { stringResource(R.string.tasks_untitled_list) },
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                // リスト名が長いときは、期限のほうを残す
+                modifier = Modifier.weight(1f, fill = false),
+            )
         }
+        if (due != null) DueLabel(due, card.dueLabel)
+    }
+}
+
+@Composable
+private fun DueLabel(text: String, category: DueCategory) {
+    val colors = MaterialTheme.colorScheme
+    when (category) {
+        DueCategory.EXPIRED -> Label(text, colors.errorContainer, colors.onErrorContainer)
+
+        DueCategory.TODAY -> Label(text, colors.primaryContainer, colors.onPrimaryContainer)
+
+        DueCategory.TOMORROW, DueCategory.DAY_AFTER_TOMORROW ->
+            Label(text, colors.tertiaryContainer, colors.onTertiaryContainer)
+
+        else -> Label(text, colors.secondaryContainer, colors.onSecondaryContainer)
     }
 }
 
@@ -100,10 +115,12 @@ private fun Label(text: String, color: Color, contentColor: Color, modifier: Mod
 internal fun taskCardColors(): CardColors =
     CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
 
-/** 期限の札の言葉。null は札を出さない区分 */
+/** 期限の札の言葉。null は期限がないもの */
 @Composable
 private fun dueText(category: DueCategory, due: LocalDate?, today: LocalDate): String? = when (category) {
-    DueCategory.TODAY, DueCategory.COMPLETED_TODAY, DueCategory.NO_DEADLINE -> null
+    DueCategory.COMPLETED_TODAY, DueCategory.NO_DEADLINE -> null
+
+    DueCategory.TODAY -> stringResource(R.string.tasks_due_today)
 
     DueCategory.TOMORROW, DueCategory.DAY_AFTER_TOMORROW -> stringResource(category.labelRes)
 
@@ -113,6 +130,14 @@ private fun dueText(category: DueCategory, due: LocalDate?, today: LocalDate): S
 
     DueCategory.WITHIN_WEEK, DueCategory.WITHIN_MONTH, DueCategory.LONG_TERM -> due?.let { formatDueDate(it, today) }
 }
+
+@Composable
+private fun completedText(completedOn: LocalDate, today: LocalDate): String =
+    if (completedOn == today) {
+        stringResource(R.string.tasks_completed_today)
+    } else {
+        stringResource(R.string.tasks_completed_on, formatDueDate(completedOn, today))
+    }
 
 /** メモの1行目。空の行は飛ばす */
 private fun String?.firstLine(): String? = this?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
