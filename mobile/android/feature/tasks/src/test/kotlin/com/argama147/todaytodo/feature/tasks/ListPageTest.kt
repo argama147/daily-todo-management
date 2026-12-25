@@ -59,7 +59,7 @@ class ListPageTest {
     fun holdAtBottomEdge_scrollsList() {
         show()
 
-        startDrag("図書館の本を返す", rows = 9f)
+        startDrag("図書館の本を返す", rows = 10f)
         compose.mainClock.advanceTimeBy(5_000)
         list().performTouchInput { up() }
         compose.mainClock.advanceTimeBy(FRAME_MILLIS)
