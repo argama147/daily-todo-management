@@ -22,7 +22,10 @@ fun TasksRoute(modifier: Modifier = Modifier, viewModel: TasksViewModel = hiltVi
         TasksActions(
             refresh = { viewModel.refresh() },
             pullToRefresh = { viewModel.refresh(RefreshTrigger.PULL) },
-            tabShown = viewModel::onTabShown,
+            selectViewMode = viewModel::onViewModeSelected,
+            dueTabShown = viewModel::onDueTabShown,
+            listTabShown = viewModel::onListTabShown,
+            selectSortOrder = viewModel::onSortOrderSelected,
             messageShown = viewModel::onMessageShown,
         )
     }

@@ -1,9 +1,14 @@
 package com.argama147.todaytodo.feature.tasks
 
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import com.argama147.todaytodo.core.designsystem.TodoTheme
 import com.argama147.todaytodo.core.testing.testTask
 import com.argama147.todo.shared.model.DueCategory
+import com.argama147.todo.shared.model.ListSortOrder
 import com.argama147.todo.shared.model.Task
+import com.argama147.todo.shared.model.TaskList
+import com.argama147.todo.shared.model.TaskListId
 import com.argama147.todo.shared.model.TaskStatus
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -30,7 +35,7 @@ class TasksScreenshotTest {
             card("", "とても長い名前のリストを作ったときに、札が画面からはみ出さないかを確かめるためのリスト"),
         ),
         DueCategory.COMPLETED_TODAY to listOf(
-            card("ごみを出す", "家のこと").let { it.copy(task = it.task.copy(status = TaskStatus.COMPLETED)) },
+            completedCard("ごみを出す", "家のこと"),
         ),
         DueCategory.TOMORROW to listOf(card("図書館の本を返す", "家のこと", due = LocalDate(2026, 12, 26))),
         DueCategory.WITHIN_WEEK to List(120) { card("$it", "仕事", due = LocalDate(2026, 12, 28)) },
@@ -61,46 +66,114 @@ class TasksScreenshotTest {
     @Test
     fun nothingForToday() = capture(
         "tasks_due_empty",
-        TasksUiState.Content(
-            tabs = DueCategory.entries.map { DueTab(it) },
-            initialTab = DueCategory.TODAY,
-            cards = DueCategory.entries.associateWith { emptyList() },
-            today = today,
-            nothingForToday = true,
-        ),
+        TasksUiState.Content(emptyDueTabs.copy(nothingForToday = true), today),
     )
 
     @Test
     fun loading() = capture(
         "tasks_due_loading",
-        TasksUiState.Loading(DueCategory.entries.map { DueTab(it) }, DueCategory.TODAY),
+        TasksUiState.Loading(emptyDueTabs),
     )
 
     @Test
     fun failed() = capture(
         "tasks_due_failed",
-        TasksUiState.Failed(DueCategory.entries.map { DueTab(it) }, DueCategory.TODAY),
+        TasksUiState.Failed(emptyDueTabs),
     )
+
+    /** 手動順。サブタスクは字下げし、完了したタスクは畳む */
+    @Test
+    fun listManualOrder() = capture("tasks_list_manual", listContent(house, shopping, longName))
+
+    @Test
+    fun listEmpty() = capture("tasks_list_empty", listContent(shopping.copy(active = emptyList()), house))
+
+    @Test
+    fun listNoLists() = capture("tasks_list_no_lists", listContent())
+
+    /** リストが分かるまでは、タブを出さない */
+    @Test
+    fun listLoading() = capture("tasks_list_loading", TasksUiState.Loading(TasksTabs.ByList()))
+
+    /** 期限順で、「完了」を開いたところ */
+    @Test
+    fun listCompletedOpen() = captureContent("tasks_list_completed_open") {
+        Surface {
+            ListPage(
+                house.copy(sortOrder = ListSortOrder.DUE_DATE, active = house.active.take(2)),
+                today,
+                onSortOrderSelect = {},
+                completedInitiallyOpen = true,
+            )
+        }
+    }
+
+    private val emptyDueTabs = TasksTabs.ByDue(DueCategory.entries.map { DueTab(it) }, DueCategory.TODAY)
 
     private fun content(tab: DueCategory) = TasksUiState.Content(
-        tabs = DueCategory.entries.map { DueTab(it, tasks[it].orEmpty().size) },
-        initialTab = tab,
-        cards = DueCategory.entries.associateWith { tasks[it].orEmpty() },
-        today = today,
-        nothingForToday = false,
+        TasksTabs.ByDue(
+            tabs = DueCategory.entries.map { category ->
+                val label = category.takeUnless { it == DueCategory.TODAY || it == DueCategory.COMPLETED_TODAY }
+                DueTab(category, tasks[category].orEmpty().map { it.copy(dueLabel = label) })
+            },
+            initialTab = tab,
+        ),
+        today,
     )
 
-    private fun card(title: String, listTitle: String, due: LocalDate = today, notes: String? = null): TaskCardState {
+    private val house = listTab(
+        "家のこと",
+        active = listOf(
+            card("再配達を頼む", due = LocalDate(2026, 12, 23)).copy(dueLabel = DueCategory.EXPIRED),
+            card("玄関の電球を替える").copy(dueLabel = DueCategory.TODAY),
+            card("大掃除", due = LocalDate(2026, 12, 29), notes = "終わらなければ年明けに回す")
+                .copy(dueLabel = DueCategory.WITHIN_WEEK),
+            card("換気扇を洗う", due = LocalDate(2026, 12, 28)).copy(dueLabel = DueCategory.WITHIN_WEEK, depth = 1),
+            card("窓をふく", due = LocalDate(2026, 12, 26)).copy(dueLabel = DueCategory.TOMORROW, depth = 1),
+            card("本棚を片づける", due = null),
+        ),
+        completed = listOf(
+            completedCard("ごみを出す", completedOn = today),
+            completedCard("加湿器を掃除する", completedOn = LocalDate(2026, 12, 22)),
+        ),
+    )
+
+    private val shopping = listTab("買い物", active = listOf(card("牛乳と卵を買う")))
+
+    private val longName = listTab("とても長い名前のリストを作ったときに、ほかのタブが遠くならないかを確かめるためのリスト")
+
+    private fun listContent(vararg tabs: ListTab) =
+        TasksUiState.Content(TasksTabs.ByList(tabs.toList(), tabs.firstOrNull()?.list?.id), today)
+
+    private fun listTab(
+        title: String,
+        active: List<TaskCardState> = emptyList(),
+        completed: List<TaskCardState> = emptyList(),
+    ) = ListTab(TaskList(TaskListId(title), title), ListSortOrder.MANUAL, active, completed)
+
+    private fun card(
+        title: String,
+        listTitle: String? = null,
+        due: LocalDate? = today,
+        notes: String? = null,
+    ): TaskCardState {
         val task: Task = testTask("$listTitle/$title", title = title, due = due).copy(notes = notes)
         return TaskCardState(task, listTitle)
     }
 
-    private fun capture(name: String, state: TasksUiState) {
+    private fun completedCard(title: String, listTitle: String? = null, completedOn: LocalDate? = null): TaskCardState {
+        val card = card(title, listTitle)
+        return card.copy(task = card.task.copy(status = TaskStatus.COMPLETED), completedOn = completedOn)
+    }
+
+    private fun capture(name: String, state: TasksUiState) = captureContent(name) { TasksScreen(state, TasksActions()) }
+
+    private fun captureContent(name: String, content: @Composable () -> Unit) {
         // 画面全体の画像は大きいので、半分の大きさで残す
         val options = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.5))
         for (darkTheme in listOf(false, true)) {
             captureRoboImage("${name}_${if (darkTheme) "dark" else "light"}.png", roborazziOptions = options) {
-                TodoTheme(darkTheme = darkTheme, dynamicColor = false) { TasksScreen(state, TasksActions()) }
+                TodoTheme(darkTheme = darkTheme, dynamicColor = false, content = content)
             }
         }
     }

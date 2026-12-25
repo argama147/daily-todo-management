@@ -33,9 +33,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.argama147.todo.shared.model.DueCategory
+import kotlinx.datetime.LocalDate
 
-private val ListPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-private val CardSpacing = Arrangement.spacedBy(8.dp)
+internal val ListPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+internal val CardSpacing = Arrangement.spacedBy(8.dp)
 
 private const val LOADING_CARD_COUNT = 5
 private const val LOADING_TITLE_WIDTH = 0.7f
@@ -43,15 +44,14 @@ private const val LOADING_LABEL_WIDTH = 0.4f
 
 /** 期限別の1区分 */
 @Composable
-internal fun DuePage(category: DueCategory, state: TasksUiState.Content) {
-    val cards = state.cards.getValue(category)
+internal fun DuePage(tab: DueTab, nothingForToday: Boolean, today: LocalDate) {
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = ListPadding, verticalArrangement = CardSpacing) {
-        if (cards.isEmpty()) {
+        if (tab.cards.isEmpty()) {
             // 空のときも引っ張って更新できるように、一覧の中に置く
-            item { Message(emptyText(category, state.nothingForToday), modifier = Modifier.fillParentMaxSize()) }
+            item { Message(emptyText(tab.category, nothingForToday), modifier = Modifier.fillParentMaxSize()) }
         }
-        items(cards, key = { it.task.id.value }) { card ->
-            TaskCard(card, category, state.today, modifier = Modifier.animateItem())
+        items(tab.cards, key = { it.task.id.value }) { card ->
+            TaskCard(card, today, modifier = Modifier.animateItem())
         }
     }
 }
@@ -132,17 +132,21 @@ internal fun LoadFailed(onRetry: () -> Unit) {
     Message(
         text = stringResource(R.string.tasks_load_failed),
         detail = stringResource(R.string.tasks_load_failed_detail),
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        modifier = Modifier.scrollableMessage(),
     ) {
         Button(onClick = onRetry) { Text(stringResource(R.string.tasks_reload)) }
     }
 }
 
+/** 一覧の外に出す [Message] でも、引っ張って更新できるようにする */
+@Composable
+internal fun Modifier.scrollableMessage(): Modifier = fillMaxSize().verticalScroll(rememberScrollState())
+
 /** 一覧の代わりに、真ん中に出す言葉 */
 @Composable
 internal fun Message(
     text: String,
-    modifier: Modifier = Modifier.fillMaxSize(),
+    modifier: Modifier = Modifier,
     detail: String? = null,
     action: @Composable () -> Unit = {},
 ) {

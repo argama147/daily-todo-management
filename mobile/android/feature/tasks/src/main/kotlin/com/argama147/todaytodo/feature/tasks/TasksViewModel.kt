@@ -7,7 +7,9 @@ import com.argama147.todo.shared.data.TaskRepository
 import com.argama147.todo.shared.data.TaskSnapshot
 import com.argama147.todo.shared.model.AppSettings
 import com.argama147.todo.shared.model.DueCategory
-import com.argama147.todo.shared.model.TaskCategorizer
+import com.argama147.todo.shared.model.ListSortOrder
+import com.argama147.todo.shared.model.TaskListId
+import com.argama147.todo.shared.model.ViewMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,13 +68,23 @@ class TasksViewModel @Inject constructor(
         refresh()
     }
 
-    /** 次に起動したときも同じタブを開く（Q12） */
-    fun onTabShown(category: DueCategory) {
-        viewModelScope.launch { settingsRepository.update { it.copy(lastDueTab = category) } }
-    }
+    /** 表示方式と、方式ごとのタブは、次に起動したときも同じにする（Q12） */
+    fun onViewModeSelected(viewMode: ViewMode) = updateSettings { it.copy(viewMode = viewMode) }
+
+    fun onDueTabShown(category: DueCategory) = updateSettings { it.copy(lastDueTab = category) }
+
+    fun onListTabShown(listId: TaskListId) = updateSettings { it.copy(lastListTab = listId) }
+
+    /** 並び順はリストごとに覚える（Q13） */
+    fun onSortOrderSelected(listId: TaskListId, sortOrder: ListSortOrder) =
+        updateSettings { it.copy(sortOrders = it.sortOrders + (listId to sortOrder)) }
 
     fun onMessageShown() {
         refreshState.update { it.copy(message = null) }
+    }
+
+    private fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        viewModelScope.launch { settingsRepository.update(transform) }
     }
 
     private companion object {
@@ -97,30 +109,15 @@ private fun toUiState(
     refresh: RefreshState,
 ): TasksUiState {
     if (snapshot == null) {
-        val tabs = settings.dueTabs.map { DueTab(it) }
-        return if (refresh.failed) {
-            TasksUiState.Failed(tabs, settings.dueTab)
-        } else {
-            TasksUiState.Loading(tabs, settings.dueTab)
-        }
+        val tabs = tabsWithoutTasks(settings)
+        return if (refresh.failed) TasksUiState.Failed(tabs) else TasksUiState.Loading(tabs)
     }
-    val lists = settings.filterSets.selected.filter(snapshot.lists)
-    val listTitles = lists.associate { it.id to it.title }
-    val groups = TaskCategorizer.groupByDue(lists, snapshot.tasks, date.today, date.timeZone)
-        .associateBy { it.category }
     return TasksUiState.Content(
-        tabs = settings.dueTabs.map { DueTab(it, groups.getValue(it).count) },
-        initialTab = settings.dueTab,
-        cards = settings.dueTabs.associateWith { category ->
-            groups.getValue(category).tasks.map { TaskCardState(it, listTitles.getValue(it.listId)) }
-        },
+        tabs = tabsOf(settings, snapshot, date),
         today = date.today,
-        nothingForToday = TODAY_CATEGORIES.all { groups.getValue(it).tasks.isEmpty() },
         staleSince = snapshot.fetchedAt.toLocalDateTime(date.timeZone).takeUnless { refresh.upToDate },
         truncated = snapshot.truncated,
         refreshing = refresh.running,
         message = refresh.message,
     )
 }
-
-private val TODAY_CATEGORIES = listOf(DueCategory.EXPIRED, DueCategory.TODAY, DueCategory.COMPLETED_TODAY)
