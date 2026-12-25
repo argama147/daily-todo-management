@@ -51,27 +51,35 @@ jobs:
       - run: ./gradlew :app:assembleDebug --console=plain -q
       - name: エミュレーターで起動
         run: |
+          set +e
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          SDK=$ANDROID_HOME; SM=$(ls -d $SDK/cmdline-tools/*/bin | tail -1)
-          IMG="system-images;android-36;google_apis;x86_64"
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
+          sm=$ANDROID_HOME/cmdline-tools/latest/bin; img="system-images;android-36;google_apis;x86_64"
           # 使用許諾は受け入れない。承諾済みのものだけが入る
-          $SM/sdkmanager --install emulator platform-tools "$IMG" < /dev/null | grep -v '=====' | tail -5
-          echo no | $SM/avdmanager create avd -n t -k "$IMG" -d pixel_6 --force
-          nohup $SDK/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > /tmp/emu.log 2>&1 &
-          A=$SDK/platform-tools/adb
-          timeout 300 $A wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
-          $A shell settings put global window_animation_scale 0; $A shell settings put global transition_animation_scale 0
-          $A shell setprop persist.sys.locale ja-JP; $A shell setprop persist.sys.timezone Asia/Tokyo; $A shell cmd locale set-app-locales com.argama147.todaytodo --locales ja-JP || true
-          $A install -r app/build/outputs/apk/debug/app-debug.apk
-          shot(){ $A exec-out screencap -p > /tmp/$1.png; python3 -c "import sys" ; ls -la /tmp/$1.png; }
-          $A logcat -c
-          $A shell am start -W -n com.argama147.todaytodo/.MainActivity
-          sleep 6; shot run1
-          $A shell input swipe 900 1200 100 1200 150; sleep 2; shot run2
-          $A shell cmd uimode night yes; sleep 3; shot run3
-          $A shell input swipe 500 700 500 1700 300; sleep 0.4; shot run4; sleep 2
-          $A shell am force-stop com.argama147.todaytodo; sleep 1; $A shell am start -n com.argama147.todaytodo/.MainActivity; sleep 0.9; shot run5; sleep 4; shot run6
-          $A logcat -d | grep -E "AndroidRuntime|FATAL|StrictMode" | head -30 || true
-          sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
-          for f in run1 run2 run3 run4 run5 run6; do convert /tmp/$f.png -resize 40% -colors 128 PNG8:/tmp/$f.s.png && base64 -w 3000 /tmp/$f.s.png | sed "s#^#B64 $f.png #"; done
+          timeout 240 $sm/sdkmanager --install "$img" emulator platform-tools < /dev/null 2>&1 | grep -iE "license|valid" | head -2
+          echo no | $sm/avdmanager create avd -n t -k "$img" -d pixel_6 --force >/dev/null
+          (cd /tmp && nohup $ANDROID_HOME/emulator/emulator -avd t -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim > /tmp/emu.log 2>&1 &)
+          adb=$ANDROID_HOME/platform-tools/adb; sleep 8; pgrep -f 'emulator.*avd t' >/dev/null || { cat /tmp/emu.log; exit 1; }
+          timeout 400 $adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { cat /tmp/emu.log; exit 1; }
+          sleep 15; $adb shell input keyevent 82
+          $adb shell cmd alarm set-timezone Asia/Tokyo
+          $adb install app/build/outputs/apk/debug/app-debug.apk
+          p=com.argama147.todaytodo; mkdir -p /tmp/shots; shot(){ $adb exec-out screencap -p > /tmp/shots/$1.png; }
+          $adb shell cmd uimode night no
+          $adb shell am start -W -n $p/.MainActivity | sed 's/^/START /'; sleep 6; shot run1-first
+          $adb shell input swipe 950 1200 120 1200 200; sleep 3; shot run2-swiped
+          $adb shell input swipe 500 700 500 1800 400; sleep 0.3; shot run3-pull; sleep 3
+          $adb shell am force-stop $p; sleep 2
+          $adb shell am start -W -n $p/.MainActivity >/dev/null; shot run4-restart; sleep 4; shot run5-restarted
+          $adb shell cmd uimode night yes; sleep 5; shot run6-dark
+          $adb shell cmd alarm set-timezone Pacific/Kiritimati; sleep 4; shot run7-timezone
+          $adb logcat -b crash -d | sed 's/^/CRASH /'
+          python3 -c "import PIL" 2>/dev/null || sudo apt-get install -y -q python3-pil >/dev/null
+          for f in /tmp/shots/*.png; do python3 - "$f" <<'K'
+          import sys,base64,io
+          from PIL import Image
+          f=sys.argv[1]; im=Image.open(f).convert('RGB'); im.thumbnail((540,1200)); b=io.BytesIO(); im.save(b,'PNG',optimize=True); s=base64.b64encode(b.getvalue()).decode()
+          for i in range(0,len(s),3000): print('B64',f.split('/')[-1],s[i:i+3000])
+          K
+          done
