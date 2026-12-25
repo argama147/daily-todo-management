@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tasks_title">今日のタスク</string>
+    <string name="tasks_menu">メニュー</string>
+    <string name="tasks_refresh">更新</string>
+
+    <string name="tasks_category_expired">期限切れ</string>
+    <string name="tasks_category_today">本日</string>
+    <string name="tasks_category_completed">完了</string>
+    <string name="tasks_category_tomorrow">明日</string>
+    <string name="tasks_category_day_after_tomorrow">明後日</string>
+    <string name="tasks_category_within_week">一週間</string>
+    <string name="tasks_category_within_month">一ヶ月</string>
+    <string name="tasks_category_long_term">一ヶ月以上</string>
+    <string name="tasks_category_no_deadline">期限なし</string>
+
+    <string name="tasks_untitled">(タイトルなし)</string>
+    <string name="tasks_untitled_list">(無題のリスト)</string>
+    <string name="tasks_due_expired">%1$s・%2$d日経過</string>
+
+    <string name="tasks_empty_no_today">今日期限のタスクはありません</string>
+    <string name="tasks_empty_all_done">すべて完了しました！</string>
+    <string name="tasks_empty_completed">今日完了したタスクはありません</string>
+    <string name="tasks_empty_category">%1$sのタスクはありません</string>
+    <string name="tasks_empty_no_tabs">表示する区分が選ばれていません</string>
+
+    <string name="tasks_loading">読み込み中</string>
+    <string name="tasks_load_failed">タスクを読み込めませんでした</string>
+    <string name="tasks_load_failed_detail">電波の届くところで、もう一度試してください</string>
+    <string name="tasks_reload">もう一度読み込む</string>
+    <string name="tasks_refresh_failed">更新できませんでした</string>
+    <string name="tasks_retry">再試行</string>
+    <string name="tasks_stale">%1$s に取得した内容です</string>
+    <string name="tasks_truncated">タスクが多いため、一部だけを表示しています</string>
+</resources>

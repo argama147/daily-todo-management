@@ -1,0 +1,42 @@
+# 一時ワークフロー（一覧画面 T1 の確認用）。PR の前に消す
+name: tmp task list
+on:
+  push:
+    branches: [feature/mobile-task-list-due]
+permissions:
+  contents: read
+concurrency:
+  group: tmp-task-list-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults: { run: { working-directory: mobile/android } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21", cache: gradle }
+      - run: ./gradlew :feature:tasks:recordRoborazziDebug :core:testing:testDebugUnitTest :app:assembleDebug --continue --console=plain
+      - if: always()
+        run: |
+          python3 - <<'P'
+          import glob, xml.etree.ElementTree as E
+          for f in glob.glob('**/build/test-results/**/*.xml', recursive=True):
+              r=E.parse(f).getroot(); print(r.get('name'), 'tests', r.get('tests'), 'failures', r.get('failures'), 'errors', r.get('errors'))
+              for c in r.iter('testcase'):
+                  for x in list(c.iter('failure'))+list(c.iter('error')): print('  NG', c.get('name'), (x.text or '')[:1500])
+          P
+      - name: 画像を写す
+        if: always()
+        run: |
+          for f in feature/tasks/src/test/screenshots/*.png; do base64 -w 3000 $f | sed "s#^#B64 $(basename $f) #"; done
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: mobile/android } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21", cache: gradle }
+      - run: ./gradlew lint detekt ktlintCheck :app:assembleRelease --continue --console=plain
