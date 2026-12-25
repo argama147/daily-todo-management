@@ -40,3 +40,38 @@ jobs:
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: "21", cache: gradle }
       - run: ./gradlew lint detekt ktlintCheck :app:assembleRelease --continue --console=plain
+  launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: mobile/android } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21", cache: gradle }
+      - run: ./gradlew :app:assembleDebug --console=plain -q
+      - name: エミュレーターで起動
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDK=$ANDROID_HOME; SM=$(ls -d $SDK/cmdline-tools/*/bin | tail -1)
+          IMG="system-images;android-36;google_apis;x86_64"
+          # 使用許諾は受け入れない。承諾済みのものだけが入る
+          $SM/sdkmanager --install emulator platform-tools "$IMG" < /dev/null | grep -v '=====' | tail -5
+          echo no | $SM/avdmanager create avd -n t -k "$IMG" -d pixel_6 --force
+          nohup $SDK/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > /tmp/emu.log 2>&1 &
+          A=$SDK/platform-tools/adb
+          timeout 300 $A wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          $A shell settings put global window_animation_scale 0; $A shell settings put global transition_animation_scale 0
+          $A shell setprop persist.sys.locale ja-JP; $A shell setprop persist.sys.timezone Asia/Tokyo; $A shell cmd locale set-app-locales com.argama147.todaytodo --locales ja-JP || true
+          $A install -r app/build/outputs/apk/debug/app-debug.apk
+          shot(){ $A exec-out screencap -p > /tmp/$1.png; python3 -c "import sys" ; ls -la /tmp/$1.png; }
+          $A logcat -c
+          $A shell am start -W -n com.argama147.todaytodo/.MainActivity
+          sleep 6; shot run1
+          $A shell input swipe 900 1200 100 1200 150; sleep 2; shot run2
+          $A shell cmd uimode night yes; sleep 3; shot run3
+          $A shell input swipe 500 700 500 1700 300; sleep 0.4; shot run4; sleep 2
+          $A shell am force-stop com.argama147.todaytodo; sleep 1; $A shell am start -n com.argama147.todaytodo/.MainActivity; sleep 0.9; shot run5; sleep 4; shot run6
+          $A logcat -d | grep -E "AndroidRuntime|FATAL|StrictMode" | head -30 || true
+          sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
+          for f in run1 run2 run3 run4 run5 run6; do convert /tmp/$f.png -resize 40% -colors 128 PNG8:/tmp/$f.s.png && base64 -w 3000 /tmp/$f.s.png | sed "s#^#B64 $f.png #"; done
