@@ -1,7 +1,9 @@
 package com.argama147.todaytodo.feature.tasks
 
 import androidx.compose.animation.core.animate
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
@@ -19,7 +21,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.argama147.todo.shared.model.TaskId
 import kotlinx.coroutines.CoroutineScope
@@ -131,7 +138,8 @@ internal class ReorderState(
     }
 
     fun cancel() {
-        draggedId?.let(::settle)
+        val id = draggedId ?: return
+        settle(id)
         order = null
     }
 
@@ -227,14 +235,33 @@ internal fun Modifier.reorderable(state: ReorderState, enabled: Boolean): Modifi
     if (!enabled) return this
     val haptic = LocalHapticFeedback.current
     return pointerInput(state) {
-        detectDragGesturesAfterLongPress(
-            onDragStart = { if (state.start(it.y)) haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
-            onDrag = { change, amount ->
-                change.consume()
-                state.dragBy(amount.y)
-            },
-            onDragEnd = state::drop,
-            onDragCancel = state::cancel,
-        )
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+            if (!state.start(press.position.y)) return@awaitEachGesture
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            try {
+                followPointer(down.id, onMove = state::dragBy, onUp = state::drop)
+            } finally {
+                // 放す前に途切れたとき。放した後なら何もしない
+                state.cancel()
+            }
+        }
+    }
+}
+
+/**
+ * つかんだ指を追う。一覧の送りや引っ張って更新より先に受け取り（[PointerEventPass.Initial]）、そちらには渡さない。
+ */
+private suspend fun AwaitPointerEventScope.followPointer(id: PointerId, onMove: (Float) -> Unit, onUp: () -> Unit) {
+    while (true) {
+        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: return
+        if (change.changedToUpIgnoreConsumed()) {
+            change.consume()
+            onUp()
+            return
+        }
+        onMove(change.positionChangeIgnoreConsumed().y)
+        change.consume()
     }
 }

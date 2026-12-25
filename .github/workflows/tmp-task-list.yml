@@ -31,6 +31,17 @@ jobs:
         if: always()
         run: |
           for f in feature/tasks/src/test/screenshots/*.png; do base64 -w 3000 $f | sed "s#^#B64 $(basename $f) #"; done
+  old:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults: { run: { working-directory: mobile/android } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 3 }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21", cache: gradle }
+      - run: git checkout 0c4c87e -- feature/tasks/src/main/kotlin/com/argama147/todaytodo/feature/tasks/ReorderState.kt
+      - run: ./gradlew :feature:tasks:testDebugUnitTest --tests '*ListPageTest' --console=plain | grep -E "FAILED|ComparisonFailure|AssertionError|BUILD"
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30

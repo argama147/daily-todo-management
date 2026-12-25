@@ -1,6 +1,5 @@
 package com.argama147.todaytodo.feature.tasks
 
-import androidx.compose.material3.Surface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getBoundsInRoot
@@ -33,14 +32,16 @@ class ListPageTest {
     val compose = createComposeRule()
 
     private val moves = mutableListOf<Pair<TaskId, TaskId?>>()
+    private var refreshCount = 0
     private val completions = mutableListOf<Pair<TaskId, Boolean>>()
 
+    /** 画面に収まらず、送れる長さにする */
     private val cards = listOf(
         card("大掃除"),
         card("換気扇を洗う", parent = "大掃除"),
         card("図書館の本を返す"),
         card("電球を替える"),
-    )
+    ) + List(20) { card("その後の用事$it") }
 
     /** 長押しでつかんで隣を過ぎると、放した所の1つ前のタスクが届く */
     @Test
@@ -50,6 +51,20 @@ class ListPageTest {
         drag("図書館の本を返す", rows = 1f)
 
         assertEquals(listOf(TaskId("図書館の本を返す") to TaskId("電球を替える")), moves)
+        assertEquals(0, refreshCount)
+    }
+
+    /** 下の端で止めておくと、一覧が送られて先へ進む */
+    @Test
+    fun holdAtBottomEdge_scrollsList() {
+        show()
+
+        startDrag("図書館の本を返す", rows = 9f)
+        compose.mainClock.advanceTimeBy(5_000)
+        list().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(FRAME_MILLIS)
+
+        assertEquals(listOf(TaskId("図書館の本を返す") to TaskId("その後の用事19")), moves)
     }
 
     /** 先頭まで動かすと、1つ前のタスクはない。サブタスクのある親は、まとめて越える */
@@ -112,11 +127,12 @@ class ListPageTest {
         val actions = TasksActions(
             setCompleted = { id, completed -> completions += id to completed },
             moveTask = { id, previousId -> moves += id to previousId },
+            pullToRefresh = { refreshCount++ },
         )
+        // 一覧の送り、引っ張って更新、横スワイプと取り合うので、画面ごと出す
+        val state = TasksUiState.Content(TasksTabs.ByList(listOf(tab), tab.list.id), LocalDate(2026, 12, 25))
         compose.setContent {
-            TodoTheme(darkTheme = darkTheme, dynamicColor = false) {
-                Surface { ListPage(tab, LocalDate(2026, 12, 25), actions) }
-            }
+            TodoTheme(darkTheme = darkTheme, dynamicColor = false) { TasksScreen(state, actions) }
         }
     }
 
