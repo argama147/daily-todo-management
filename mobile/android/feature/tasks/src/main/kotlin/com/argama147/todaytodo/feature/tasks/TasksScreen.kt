@@ -28,7 +28,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -145,7 +144,7 @@ private fun DuePager(tabs: TasksTabs.ByDue, state: TasksUiState, actions: TasksA
         onTabShown = { actions.dueTabShown(tabs.tabs[it].category) },
         state = state,
         actions = actions,
-    ) { page, today -> DuePage(tabs.tabs[page], tabs.nothingForToday, today) }
+    ) { page, today -> DuePage(tabs.tabs[page], tabs.nothingForToday, today, actions) }
 }
 
 @Composable
@@ -164,8 +163,7 @@ private fun ListPager(tabs: TasksTabs.ByList, state: TasksUiState, actions: Task
         state = state,
         actions = actions,
     ) { page, today ->
-        val tab = tabs.tabs[page]
-        ListPage(tab, today, onSortOrderSelect = { actions.selectSortOrder(tab.list.id, it) })
+        ListPage(tabs.tabs[page], today, actions)
     }
 }
 
@@ -260,21 +258,5 @@ private fun PageBody(state: TasksUiState, actions: TasksActions, content: @Compo
         is TasksUiState.Loading -> LoadingCards()
         is TasksUiState.Failed -> LoadFailed(onRetry = actions.refresh)
         is TasksUiState.Content -> content(state.today)
-    }
-}
-
-@Composable
-private fun MessageEffect(message: TasksMessage?, snackbarHostState: SnackbarHostState, actions: TasksActions) {
-    if (message == null) return
-    val text = when (message) {
-        TasksMessage.RefreshFailed -> stringResource(R.string.tasks_refresh_failed)
-    }
-    val retry = stringResource(R.string.tasks_retry)
-    val currentActions by rememberUpdatedState(actions)
-    LaunchedEffect(message) {
-        when (snackbarHostState.showSnackbar(text, actionLabel = retry)) {
-            SnackbarResult.ActionPerformed -> currentActions.refresh()
-            SnackbarResult.Dismissed -> currentActions.messageShown()
-        }
     }
 }

@@ -102,7 +102,7 @@ class TasksScreenshotTest {
             ListPage(
                 house.copy(sortOrder = ListSortOrder.DUE_DATE, active = house.active.take(2)),
                 today,
-                onSortOrderSelect = {},
+                TasksActions(),
                 completedInitiallyOpen = true,
             )
         }

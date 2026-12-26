@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
+import kotlin.time.Duration.Companion.minutes
 
 class TasksViewModelTest {
     @JvmField
@@ -263,6 +264,72 @@ class TasksViewModelTest {
         settings.settings.value = AppSettings(viewMode = ViewMode.BY_LIST)
 
         assertEquals(TasksUiState.Loading(TasksTabs.ByList()), viewModel().uiState.value)
+    }
+
+    /** 完了にすると「完了」へ移り、「元に戻す」が出る。取り消すと、どちらも元に戻る（W13・W14） */
+    @Test
+    fun complete_canBeUndone() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onCompletedChanged(milk.id, completed = true)
+        assertEquals(listOf(milk.id), byDue(viewModel).tasksIn(DueCategory.COMPLETED_TODAY).map { it.id })
+        assertEquals(TasksMessage.Completed(milk.id), content(viewModel).message)
+
+        viewModel.onCompletedChanged(milk.id, completed = false)
+        assertEquals(listOf(milk, seeds), byDue(viewModel).tasksIn(DueCategory.TODAY))
+        assertNull(content(viewModel).message)
+    }
+
+    /** ほかのタスクを未完了に戻しても、「元に戻す」は残る */
+    @Test
+    fun reopenAnother_keepsUndo() = runTest {
+        val viewModel = viewModel()
+        viewModel.onCompletedChanged(milk.id, completed = true)
+
+        viewModel.onCompletedChanged(seeds.id, completed = false)
+
+        assertEquals(TasksMessage.Completed(milk.id), content(viewModel).message)
+    }
+
+    /** 失敗したら、操作と理由を伝える */
+    @Test
+    fun operationFailure_tellsReason() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Network
+
+        viewModel.onCompletedChanged(milk.id, completed = true)
+        assertEquals(
+            TasksMessage.OperationFailed(TaskAction.COMPLETE, AppError.Network),
+            content(viewModel).message,
+        )
+
+        viewModel.onTaskMoved(seeds.id, previousId = null)
+        assertEquals(
+            TasksMessage.OperationFailed(TaskAction.REORDER, AppError.Network),
+            content(viewModel).message,
+        )
+    }
+
+    @Test
+    fun move_isSentWithinSameList() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onTaskMoved(milk.id, previousId = seeds.id)
+
+        assertEquals(TaskCall.Move(milk.id, seeds.id, destinationListId = null), tasks.calls.last())
+    }
+
+    /** 操作の後に一覧が取り直されたら、「前回の内容」の印が消える */
+    @Test
+    fun refetchAfterOperation_clearsStale() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Unavailable
+        viewModel.refresh()
+        assertEquals(LocalDateTime(2026, 12, 24, 12, 0), content(viewModel).staleSince)
+
+        tasks.snapshot.value = testSnapshot(milk).copy(fetchedAt = TEST_NOW + 1.minutes)
+
+        assertNull(content(viewModel).staleSince)
     }
 
     /** 画面と同じように購読しておく */

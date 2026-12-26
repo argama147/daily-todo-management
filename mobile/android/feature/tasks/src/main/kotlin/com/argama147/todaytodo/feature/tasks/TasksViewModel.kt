@@ -5,9 +5,14 @@ import androidx.lifecycle.viewModelScope
 import com.argama147.todo.shared.data.SettingsRepository
 import com.argama147.todo.shared.data.TaskRepository
 import com.argama147.todo.shared.data.TaskSnapshot
+import com.argama147.todo.shared.model.AppError
+import com.argama147.todo.shared.model.AppException
 import com.argama147.todo.shared.model.AppSettings
 import com.argama147.todo.shared.model.DueCategory
 import com.argama147.todo.shared.model.ListSortOrder
+import com.argama147.todo.shared.model.Task
+import com.argama147.todo.shared.model.TaskEdit
+import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskListId
 import com.argama147.todo.shared.model.ViewMode
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -17,6 +22,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -33,6 +41,7 @@ class TasksViewModel @Inject constructor(
 ) : ViewModel() {
     private val date = MutableStateFlow(dateSource.current())
     private val refreshState = MutableStateFlow(RefreshState())
+    private val message = MutableStateFlow<TasksMessage?>(null)
     private var refreshJob: Job? = null
 
     val uiState: StateFlow<TasksUiState> = combine(
@@ -40,22 +49,29 @@ class TasksViewModel @Inject constructor(
         taskRepository.snapshot,
         date,
         refreshState,
+        message,
         ::toUiState,
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT), TasksUiState.Loading())
 
     init {
         refresh()
+        viewModelScope.launch {
+            // 操作の後に TaskRepository が取り直したときも、もう前回の内容ではない。最初の1つは前回の一覧
+            taskRepository.snapshot.mapNotNull { it?.fetchedAt }.distinctUntilChanged().drop(1).collect {
+                refreshState.update { it.copy(upToDate = true) }
+            }
+        }
     }
 
     fun refresh(trigger: RefreshTrigger = RefreshTrigger.AUTO) {
         // 前の結果を待つのをやめるだけで、取得は止まらない。同時に頼んだ分は TaskRepository がまとめる
         refreshJob?.cancel()
-        refreshState.update { it.copy(running = trigger, failed = false, message = null) }
+        refreshState.update { it.copy(running = trigger, failed = false) }
+        message.update { it.takeUnless { it == TasksMessage.RefreshFailed } }
         refreshJob = viewModelScope.launch {
-            refreshState.value = taskRepository.refresh().fold(
-                onSuccess = { RefreshState(upToDate = true) },
-                onFailure = { RefreshState(failed = true, message = TasksMessage.RefreshFailed) },
-            )
+            val succeeded = taskRepository.refresh().isSuccess
+            refreshState.value = RefreshState(upToDate = succeeded, failed = !succeeded)
+            if (!succeeded) message.value = TasksMessage.RefreshFailed
         }
     }
 
@@ -79,8 +95,32 @@ class TasksViewModel @Inject constructor(
     fun onSortOrderSelected(listId: TaskListId, sortOrder: ListSortOrder) =
         updateSettings { it.copy(sortOrders = it.sortOrders + (listId to sortOrder)) }
 
+    /** 完了と、その取消（W13・W14）。一覧にはすぐ反映される */
+    fun onCompletedChanged(taskId: TaskId, completed: Boolean) {
+        val shown = TasksMessage.Completed(taskId)
+        // 取り消したら、もう押せない「元に戻す」を残さない
+        message.update { if (completed) shown else it.takeUnless { it == shown } }
+        operate(if (completed) TaskAction.COMPLETE else TaskAction.REOPEN) {
+            taskRepository.editTask(taskId, TaskEdit.Completion(completed))
+        }
+    }
+
+    /** 手動順の並べ替え（Q21）。同じ親の中で、[previousId] の直後に置く。null なら先頭 */
+    fun onTaskMoved(taskId: TaskId, previousId: TaskId?) =
+        operate(TaskAction.REORDER) { taskRepository.moveTask(taskId, previousId) }
+
     fun onMessageShown() {
-        refreshState.update { it.copy(message = null) }
+        message.value = null
+    }
+
+    /** 失敗したら TaskRepository が一覧を元に戻すので、理由だけを伝える */
+    private fun operate(action: TaskAction, block: suspend () -> Result<Task>) {
+        viewModelScope.launch {
+            block().onFailure { cause ->
+                val reason = (cause as? AppException)?.error ?: AppError.Unexpected
+                message.value = TasksMessage.OperationFailed(action, reason)
+            }
+        }
     }
 
     private fun updateSettings(transform: (AppSettings) -> AppSettings) {
@@ -99,7 +139,6 @@ private data class RefreshState(
     val upToDate: Boolean = false,
     /** 最後の取得が失敗した */
     val failed: Boolean = false,
-    val message: TasksMessage? = null,
 )
 
 private fun toUiState(
@@ -107,6 +146,7 @@ private fun toUiState(
     snapshot: TaskSnapshot?,
     date: DeviceDate,
     refresh: RefreshState,
+    message: TasksMessage?,
 ): TasksUiState {
     if (snapshot == null) {
         val tabs = tabsWithoutTasks(settings)
@@ -118,6 +158,6 @@ private fun toUiState(
         staleSince = snapshot.fetchedAt.toLocalDateTime(date.timeZone).takeUnless { refresh.upToDate },
         truncated = snapshot.truncated,
         refreshing = refresh.running,
-        message = refresh.message,
+        message = message,
     )
 }

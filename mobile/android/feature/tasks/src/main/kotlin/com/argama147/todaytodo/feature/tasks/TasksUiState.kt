@@ -1,8 +1,10 @@
 package com.argama147.todaytodo.feature.tasks
 
+import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.DueCategory
 import com.argama147.todo.shared.model.ListSortOrder
 import com.argama147.todo.shared.model.Task
+import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskList
 import com.argama147.todo.shared.model.TaskListId
 import com.argama147.todo.shared.model.ViewMode
@@ -99,4 +101,13 @@ enum class RefreshTrigger {
 sealed interface TasksMessage {
     /** 更新できず、今の一覧のまま（D6） */
     data object RefreshFailed : TasksMessage
+
+    /** 完了にした。5秒だけ「元に戻す」を出す（L3） */
+    data class Completed(val taskId: TaskId) : TasksMessage
+
+    /** 操作が失敗し、一覧は元に戻った */
+    data class OperationFailed(val operation: TaskAction, val reason: AppError) : TasksMessage
 }
+
+/** 一覧画面でタスクにできる操作 */
+enum class TaskAction { COMPLETE, REOPEN, REORDER }
