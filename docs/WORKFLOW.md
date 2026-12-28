@@ -230,5 +230,5 @@ flowchart LR
 | Duet にしかない情報 | チャンネルのメモ、スレッドのやりとり、Claude Doc に頼らない。決まったことはその都度 PR か仕様Issue に書き戻す（6. と同じ） |
 | claude.ai で続けるとき | 最初にこの文書と関係する仕様Issue を読ませ、1 問ずつ聞く決まりで進める |
 | Claude Code で続けるとき | Issue に `@claude` と書いて GitHub Actions 上で動かすか、手元の Claude Code で動かす |
-| Copilot のレビュー | Draft PR を出したときに自動で 1 回（深さは Lite）。push のたびにはしない。Copilot の承認はマージの条件にしない（2026-12-28 オーナーが決定） |
+| Copilot のレビュー | Draft PR を出したときに自動で 1 回（深さは Lite）。push のたびにはしない。Copilot のレビューだけでは Claude Code は動かないので、レビューが付いたら PR に `@claude` と書いて確認を頼む。Copilot の承認はマージの条件にしない（2026-12-28 オーナーが決定） |
 | `@claude` の仕組み | `claude.yml`（`anthropics/claude-code-action@v1`）。Issue を開いたときと、Issue・PR のコメントやレビューに `@claude` と書いたときに動く（argama147 だけ）。許すコマンドは 2. の表のとおり、CI と同じビルド・テストと、確認用に読むだけの git・gh（#204・#210 で更新済み）。シークレット `CLAUDE_CODE_OAUTH_TOKEN` が要る |
