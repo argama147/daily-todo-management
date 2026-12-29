@@ -6,7 +6,7 @@
 
 ## 作業の流れ
 
-BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）、残っていた計算（M5）、設定と操作履歴の保存（M6）、BFF の中身（B1〜B5）は終わりました。ドメインとパッケージ名が 2026-12-24 までに決まり、Android アプリの骨組み（I2-android）、書式と静的解析（I3）、テストの枠（I4）、アプリの分の CI（I5）もできました。残りは、H3（必須チェックの設定）と、実装フェーズで最初に作る仕様Issueの候補を並べることです。BFF は、H1 の Web クライアントができたら本物の Google で確かめます。
+BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）、残っていた計算（M5）、設定と操作履歴の保存（M6）、BFF の中身（B1〜B5）は終わりました。ドメインとパッケージ名が 2026-12-24 までに決まり、Android アプリの骨組み（I2-android）、書式と静的解析（I3）、テストの枠（I4）、アプリの分の CI（I5）もできました。残りは H3（必須チェックの設定）だけです。実装フェーズは、2026-12-25 の「一覧画面から始める」という決定で始まりました。BFF は、H1 とサインイン画面ができたら本物の Google で確かめます。
 
 ```mermaid
 flowchart LR
@@ -108,19 +108,63 @@ I5・I7・I8 は共有の `.github/` と `.claude/rules/` を触るので、#162
 | 番号 | どこで | すること | いつまでに | 必要な前提 |
 | --- | --- | --- | --- | --- |
 | H1 | Google Cloud | OAuth 同意画面（テスト中のまま、テストユーザーに自分を追加）、Tasks API の有効化、BFF 用の Web クライアント、Android クライアント（パッケージ名と、開発に使う端末のデバッグ鍵の SHA-1） | 実装フェーズの認証（A1、feature/signin）を始める前 | R2（パッケージ名）と R6（プロジェクト）の答え、I2-android のデバッグ版。BFF 用の Web クライアントだけはどちらも要らず、B5 が終わるころに作る |
-| H2 | Cloudflare | アカウント、Workers の有効化、データベースの作成（R4 の答えによる）、手元の wrangler へのログイン | 実装フェーズで BFF を初めてデプロイする前 | R4 の答え |
+| H2 | Cloudflare | アカウント、Workers の有効化、データベースの作成（D1、R4）、手元の wrangler へのログイン、アドレス `today-todo-api.argama147.com` を Worker につなぐこと | 実装フェーズで BFF を初めてデプロイする前 | 一覧の呼び出し回数の上限をどうするか（[bff/README.md の「上限」](../../bff/README.md#上限2026-12-23-に公式の文書で確認)） |
 | H3 | GitHub | main のブランチ保護で、モバイルと BFF の CI を必須チェックにする（「モバイル CI 結果」と「BFF CI 結果」の2つのジョブ） | I5-shared・I7 のマージ後。I5 で中身が増えても設定し直さなくてよい | I5-shared・I7 |
 
 Google Play Console の登録と署名鍵は、テスト〜リリースのフェーズで扱います（P10）。
 
+### H1 の手順
+
+Web版と同じプロジェクトに、クライアントを2つ足します。画面ごとの細かい説明は[手順書](https://claude.ai/artifact/XBWLNXerdsNzCpEeTEgeiS)（アーガマさんだけが開ける）にあり、ここには要点だけを置きます。
+
+```mermaid
+flowchart LR
+  s1["1 今の設定を見る"] --> s2["2 BFF 用の<br/>クライアント"] --> s4["4 値を手元に置く"] --> s5["5 手元の BFF で<br/>確かめる"]
+  s1 --> s3["3 Android 用の<br/>クライアント"]
+  s5 & s3 --> a["本物の Google で<br/>ログイン"]
+  sign["サインイン画面"] --> a
+  classDef you stroke:#d97706,stroke-width:3px
+  classDef wait stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
+  class s1,s2,s3,s4,s5 you
+  class a,sign wait
+```
+
+オレンジの枠は今できる操作、灰色の点線の枠はサインイン画面ができてからの操作です。
+
+| 手順 | すること | 終わりの目印 |
+| --- | --- | --- |
+| 1 | 同意画面が「テスト中」で、開発に使う Google アカウントがテストユーザーにあり、Google Tasks API が有効かを見る | 3つともそろっている |
+| 2 | 種類「ウェブ アプリケーション」で BFF 用のクライアントを作る。JavaScript 生成元とリダイレクト URI は空のまま。シークレットは、作った直後にパスワード管理アプリへ保存する | ID とシークレットを保管した |
+| 3 | 種類「Android」でクライアントを作る。パッケージ名は `com.argama147.todaytodo`、SHA-1 は `mobile/android` で `./gradlew :app:signingReport` を実行して出る debug の値。PC ごとに違う | 一覧に2つ増えている |
+| 4 | `bff/.dev.vars.example` を `.dev.vars` にコピーし、値を3つ入れる（[bff/README.md の「本人が用意する値」](../../bff/README.md#本人が用意する値)） | `.dev.vars` に3つの値がある |
+| 5 | `bff` で `npm ci` と `npm run dev` を実行し、別のターミナルから下のコマンドで使えないコードを送る | `401 AUTH_CODE_INVALID` が返る |
+
+```bash
+curl -i http://localhost:8787/api/v1/auth/google \
+  -H 'X-App-Version: 1.0.0+1' \
+  -H 'Content-Type: application/json' \
+  -d '{"serverAuthCode":"dummy","platform":"android"}'
+```
+
+`500 INTERNAL` で、ログに `invalid_client` と出たら、ID かシークレットの写しまちがいか、設定の反映待ち（5分から数時間）です。`502` は Google と通信できなかったときです。`401 AUTH_CODE_INVALID` は、コードと Google の仕様から見込んだ結果で、正しいクライアントではまだ確かめていません。
+
+**Web版を壊さないために:** 同意画面は Web版と共有しています。Web版のクライアント、「対象」のアプリを公開するボタン、テストユーザーの削除、「ブランディング」には触りません。
+
+### H3 の手順
+
+GitHub の Settings > Rules > Rulesets で、今ある「Require PR for main branch」に「Require status checks to pass」を足し、「モバイル CI 結果」と「BFF CI 結果」を入れます。「Require branches to be up to date before merging」は外したままにします。
+
+- 2つのチェックは、関係のない変更では中身を飛ばして緑になります。Web版だけの PR も止まりません
+- モバイル CI ができる前に作った PR には「モバイル CI 結果」が付いていないので、main を取り込むまでマージできません
+
 ## フェーズの完了条件
 
-次の4つがそろい、アーガマさんがよいと言ったら実装フェーズに進みます。
+次の4つがそろい、アーガマさんがよいと言ったら実装フェーズに進みます。H3 は残っていますが、2026-12-25 の決定で一覧画面から始めました。
 
-- [ ] I1〜I8 の Draft PR がすべてマージされ、main で CI が緑
-- [ ] I0 のラベルがあり、実装フェーズの仕様Issueを spec.yml と mobile・bff のラベルで作れる
+- [x] I1〜I8 の Draft PR がすべてマージされ、main で CI が緑
+- [x] I0 のラベルがあり、実装フェーズの仕様Issueを spec.yml と mobile・bff のラベルで作れる
 - [ ] H3 の必須チェックが設定されている（H1・H2 は実装フェーズで使う直前まででよい）
-- [ ] 実装フェーズで最初に作る仕様Issueの候補（画面1つ、または API 1〜2本の大きさ）が並んでいる
+- [x] 実装フェーズで最初に作る仕様Issueの候補（画面1つ、または API 1〜2本の大きさ）が並んでいる（一覧画面の #221〜#223）
 
 このフェーズで扱わないもの: 機能の実装、署名とストア、Web版の web/ への移動と Cloudflare への移行。端末のキャッシュの保存方式は、2026-12-23 に DataStore（一覧を JSON で丸ごと）に決まりました（N6）。
 

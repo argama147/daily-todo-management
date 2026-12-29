@@ -8,10 +8,11 @@
 
 | 文書 | 中身 |
 | --- | --- |
+| [docs/handover.md](docs/handover.md) | **続きを始めるときに最初に読む。** 今の状態、残りの作業と順番、未決の点、はまりやすい点 |
 | [docs/spec.md](docs/spec.md) | Web版との仕様差分。Q1〜Q23 の決定 |
 | [docs/design.md](docs/design.md) | 全体設計。KMP の shared ビルドと Android の android ビルド、モジュール構成 |
 | [docs/api-contract.md](docs/api-contract.md) | BFF の API 契約（/api/v1）。D1〜D13 の決定 |
-| [docs/process.md](docs/process.md) | 作業工程（7フェーズ、Issue・ブランチ・PR の運用、CI、テスト方針）。P1〜P13 の決定 |
+| [docs/process.md](docs/process.md) | 作業工程（7フェーズ、画面を作る順番、Issue・ブランチ・PR の運用、CI、テスト方針）。P1〜P13 の決定 |
 | [../api/README.md](../api/README.md) | API 契約の正（`api/openapi.yaml`）と、要求・応答の JSON 例、区分の共通テストケース |
 | [docs/implementation-prep.md](docs/implementation-prep.md) | 実装準備フェーズの工程（作業 I0〜I8、先に始める B1〜B5・M1〜M6、本人の準備 H1〜H3、順番と完了条件）。R1〜R6 の決定 |
 | [docs/tasks-screen.md](docs/tasks-screen.md) | 一覧画面の範囲、作業の分け方（T1〜T3）、画面の状態と表示の決まり。L1〜L5 の決定 |
@@ -37,7 +38,7 @@
 
 ## Issue・ブランチ・PR
 
-- 作業は「仕様Issue → 実装PR」の順。仕様Issueは本人がよいと言ってから作る。ラベルは spec と mobile、BFF の作業なら bff（P5）。
+- 作業は「仕様Issue → 実装PR」の順。画面は、その前にモックを作る（[docs/process.md の「画面を作る順番」](docs/process.md#画面を作る順番)）。仕様Issueは本人がよいと言ってから作る。ラベルは spec と mobile、BFF の作業なら bff（P5）。
 - ブランチ名は `feature/mobile-<内容>`、`fix/mobile-<内容>`、`docs/mobile-<内容>`。@claude から動いた場合は `claude/issue-<番号>-…` のまま。
 - main に直接 push しない。
 - Claude が作る PR はすべて Draft。テンプレートは `.github/PULL_REQUEST_TEMPLATE/impl.md`、本文に `Closes #<仕様Issue>`（仕様Issueは実装PRのマージで閉じる、P3）、Assignees に argama147。
@@ -61,4 +62,5 @@
 - ktlint と detekt に合わないときは、コードのほうを直す。どうしても合わない1か所だけ `@Suppress` を理由のコメント付きで使い、ベースラインは作らない。規則そのものを変えるときは設定ファイルに理由を書き、PR 本文で伝える。
 - 文書、Issue、PR 本文、コミットメッセージは日本語。コミットは `feat:`、`fix:`、`chore:`、`docs:` で始める。
 - 文書は表と Mermaid の図を使って、見て分かる形にする。
+- Mermaid の `classDef` には塗り色（`fill`）と文字色（`color`）を書かず、枠の色（`stroke`）と点線だけで見分ける。塗り色を付けると、画面によって文字が白くなって読めない（2026-12-23 に本人が確認）。
 - 秘密の値（トークン、鍵、クライアントシークレット）をコードや文書に書かない。
