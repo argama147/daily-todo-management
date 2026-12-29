@@ -9,7 +9,7 @@
 
 - 対象: 今日のタスク Web版（Next.js App Router ＋ NextAuth v5 ＋ Google Tasks API）。
 - 本番: Vercel。`main` にマージされると本番に自動デプロイされる。PR ごとに Vercel のプレビュー環境ができる。
-- オーナー: argama147。Issue と PR はオーナーだけが作れる（`restrict-contributions.yml`）。
+- オーナー: argama147。Issue と PR を作るのはオーナーだけ。外からの Issue は `restrict-contributions.yml` が自動で閉じ、外からの PR は GitHub の設定で作れないようにする（Settings → General → Features の Pull requests を「Collaborators only」。2026-12-29 オーナーが決定）。Dependabot の PR は今までどおり届く。
 - 関連文書: 仕様は [SPEC.md](../SPEC.md)、設計は [DESIGN.md](../DESIGN.md)、Google API の注意点は [API_NOTES.md](../API_NOTES.md)、環境構築は [README.md](../README.md) と [SETUP.md](../SETUP.md)。
 - Git の細かいルールは [.claude/rules/git.md](../.claude/rules/git.md)、テンプレートは [.claude/rules/pr-templates.md](../.claude/rules/pr-templates.md)。この文書はそれを含む全体の流れを書いたもの。
 
@@ -160,7 +160,6 @@ flowchart TD
 
 ## 7. 既知の課題（別の作業として扱う）
 
-- `restrict-contributions.yml` が PR で起動に失敗している（原因未調査、#160・#161 で確認）。
 - `CLAUDE.md` が参照する `../common/.claude/rules/` はリポジトリの外にあり、クラウドの Claude からは読めない。
 - SETUP.md の機能・ファイル構成の記述が今のコードより古い。
 
