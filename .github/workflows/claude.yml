@@ -30,7 +30,9 @@ jobs:
         (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
       )
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 画面の実装では Android アプリのビルドとテストを何度か動かすので、60 分にする。
+    # Claude GitHub App のトークンが 1 時間で切れるので、これより長くしても push できない
+    timeout-minutes: 60
     # 書き込み（コメント・push・PR）は Claude GitHub App のトークンで行うので、このジョブの権限は読み取りだけにする
     permissions:
       contents: read
@@ -61,15 +63,34 @@ jobs:
             package-lock.json
             bff/package-lock.json
 
-      # モバイル版の共通ビルド（mobile/shared）に使う JDK 21 と Gradle（mobile.yml と同じ版）
+      # ここから Run Claude Code までは、モバイル版（mobile/shared・mobile/android）の Gradle の準備。
+      # mobile.yml の「Android アプリ」のジョブと同じ版、同じキャッシュにする。
+      # Issue やコメントで動くジョブは、GitHub の決まりでキャッシュを読めるだけで残せない。
+      # main のモバイル CI が残したものを読むので、cache-dependency-path と key は mobile.yml と同じに保つ。
+      # Android SDK は ubuntu-latest に入っているものを使う（足りない部品は Gradle が取ってくる）
+      - name: Validate Gradle Wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
       - name: Set up JDK 21
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            mobile/config/robolectric/robolectric.properties
+            mobile/gradle/libs.versions.toml
+            mobile/**/*.gradle.kts
+            mobile/**/gradle.properties
+            mobile/**/gradle-wrapper.properties
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+      # スクリーンショットのテスト（Robolectric）が使う Android の部品
+      - name: Restore Robolectric cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('mobile/gradle/libs.versions.toml', 'mobile/config/robolectric/robolectric.properties') }}
+
       - name: Run Claude Code
         uses: anthropics/claude-code-action@v1
         # gh はこのジョブの読み取りだけのトークンで動かす（PR・Issue・CI の結果を読むだけ）
@@ -80,13 +101,23 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           additional_permissions: |
             actions: read
-          # Claude Code が実行してよいコマンド（2026-12-24 アーガマが「両方足す」と決定）
+          # コマンド1つの待ち時間。初めの設定（2 分、長くても 10 分）では Android アプリのビルドが途中で切れる
+          settings: |
+            {
+              "env": {
+                "BASH_DEFAULT_TIMEOUT_MS": "900000",
+                "BASH_MAX_TIMEOUT_MS": "1800000"
+              }
+            }
+          # Claude Code が実行してよいコマンド（2026-12-24 アーガマが「両方足す」と決定。mobile/android は 2026-12-29 に「許す」と決定）
           # ビルド・テスト（CI と同じもの）:
           #   Web 版（ルート、ci.yml）: npm ci、npm run lint、npx tsc --noEmit、npm run build
           #   BFF（bff/、bff.yml）: npm --prefix bff の ci・run gen:types・run typecheck・test
-          #   モバイル版（mobile/shared、mobile.yml）: mobile/shared/gradlew -p mobile/shared build
+          #   モバイル版（mobile.yml）: mobile/shared/gradlew -p mobile/shared build、mobile/android/gradlew -p mobile/android build
+          #     mobile/android は、ビルド・テスト・Lint・ktlint・detekt・スクリーンショットの照合と基準画像の作り直しのため。
+          #     署名の鍵やストアの認証情報は、リポジトリにもこのジョブにも置かない（署名・公開・デプロイはさせない）
           # 確認（読むだけ）: git の status・diff・log・show・blame、gh の pr view・diff・checks・list、issue view・list、run list・view
           # git の commit・push は claude-code-action が自分の仕組みで行う。マージ・クローズ・編集・gh api は許さない
           claude_args: |
-            --append-system-prompt "必ず日本語で回答・コメント・PRの作成を行ってください。PR本文は .github/PULL_REQUEST_TEMPLATE/impl.md の形に従い、タイトルは日本語で簡潔に、本文に実装内容・変更ファイル・テスト手順を日本語で書いてください。関連Issueは必ず Closes #xxx の形で書いてください。PR は Draft で出し、main へ直接 push せず、マージもしないでください。bff/ の npm は npm --prefix bff で、mobile/shared の Gradle は mobile/shared/gradlew -p mobile/shared で、リポジトリのルートから実行してください。"
-            --allowedTools "Bash(npm ci),Bash(npm run lint *),Bash(npx tsc --noEmit *),Bash(npm run build *),Bash(npm --prefix bff ci),Bash(npm --prefix bff run gen:types *),Bash(npm --prefix bff run typecheck *),Bash(npm --prefix bff test *),Bash(mobile/shared/gradlew -p mobile/shared *),Bash(git status *),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git blame *),Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr checks *),Bash(gh pr list *),Bash(gh issue view *),Bash(gh issue list *),Bash(gh run list *),Bash(gh run view *)"
+            --append-system-prompt "必ず日本語で回答・コメント・PRの作成を行ってください。PR本文は .github/PULL_REQUEST_TEMPLATE/impl.md の形に従い、タイトルは日本語で簡潔に、本文に実装内容・変更ファイル・テスト手順を日本語で書いてください。関連Issueは必ず Closes #xxx の形で書いてください。PR は Draft で出し、main へ直接 push せず、マージもしないでください。bff/ の npm は npm --prefix bff で、mobile/shared の Gradle は mobile/shared/gradlew -p mobile/shared で、mobile/android の Gradle は mobile/android/gradlew -p mobile/android で、リポジトリのルートから実行してください。mobile/android で使うのは、ビルド、テスト、Lint、ktlint、detekt、スクリーンショットの照合（verifyRoborazziDebug）と基準画像の作り直し（recordRoborazziDebug）だけにし、署名、公開、デプロイはしないでください。途中は変えたモジュールのテストだけを動かし（例: :feature:tasks:testDebugUnitTest）、最後に mobile/android/gradlew -p mobile/android build --continue --console=plain を通してください。基準画像を作り直したら、画像を開いて見た目を確かめてからコミットしてください。"
+            --allowedTools "Bash(npm ci),Bash(npm run lint *),Bash(npx tsc --noEmit *),Bash(npm run build *),Bash(npm --prefix bff ci),Bash(npm --prefix bff run gen:types *),Bash(npm --prefix bff run typecheck *),Bash(npm --prefix bff test *),Bash(mobile/shared/gradlew -p mobile/shared *),Bash(mobile/android/gradlew -p mobile/android *),Bash(git status *),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git blame *),Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr checks *),Bash(gh pr list *),Bash(gh issue view *),Bash(gh issue list *),Bash(gh run list *),Bash(gh run view *)"
