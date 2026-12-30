@@ -167,13 +167,13 @@ Web版を Cloudflare に移す前に決めます。どちらもモバイル版�
 
 ## アーガマさんの操作
 
-| 番号 | 操作 | 状態（2026-12-28） | 手順 |
+| 番号 | 操作 | 状態（かっこは確かめた日） | 手順 |
 | --- | --- | --- | --- |
-| H1 | Google Cloud に BFF 用と Android 用のクライアントを作る | 終わったかは未確認 | [implementation-prep.md の「H1 の手順」](implementation-prep.md#h1-の手順) |
-| H2 | Cloudflare の Workers と D1 | まだ | [implementation-prep.md の「アーガマさんがする準備」](implementation-prep.md#アーガマさんがする準備) |
-| H3 | main の必須チェックに「モバイル CI 結果」「BFF CI 結果」「Lint / Type check / Build」を足す | 済み（2026-12-31 に確認） | [implementation-prep.md の「H3 の手順」](implementation-prep.md#h3-の手順) |
-| — | 外の人が PR を作れないようにする（2026-12-29 に決定） | 済み（2026-12-31 に確認） | Settings → General → Features の Pull requests を「Collaborators only」にする（[docs/WORKFLOW.md](../../docs/WORKFLOW.md) の 1.） |
-| — | 確認用に作ったブランチ `tmp/mobile-shared-ci-check` を消す | まだ残っている | GitHub のブランチ一覧から削除する。Claude の権限では消せない |
+| H1 | Google Cloud に BFF 用と Android 用のクライアントを作る | 終わったかは未確認（2026-12-28） | [implementation-prep.md の「H1 の手順」](implementation-prep.md#h1-の手順) |
+| H2 | Cloudflare の Workers と D1 | まだ（2026-12-28） | [implementation-prep.md の「アーガマさんがする準備」](implementation-prep.md#アーガマさんがする準備) |
+| H3 | main の必須チェックに「モバイル CI 結果」「BFF CI 結果」「Lint / Type check / Build」を足す | 済み（2026-12-31） | [implementation-prep.md の「H3 の手順」](implementation-prep.md#h3-の手順) |
+| — | 外の人が PR を作れないようにする（2026-12-29 に決定） | 済み（2026-12-31） | Settings → General → Features の Pull requests を「Collaborators only」にする（[docs/WORKFLOW.md](../../docs/WORKFLOW.md) の 1.） |
+| — | 確認用に作ったブランチ `tmp/mobile-shared-ci-check` を消す | まだ残っている（2026-12-31） | GitHub のブランチ一覧から削除する。Claude の権限では消せない |
 
 ## はまりやすい点
 
