@@ -8,6 +8,12 @@ updates:
       time: "09:00"
       timezone: Asia/Tokyo
     open-pull-requests-limit: 5
+    ignore:
+      # eslint-config-next と typescript-eslint が TypeScript 6.1 以上に対応するまで止める（#172）。
+      # 両方の peerDependencies の typescript が 6.1 以上を含むようになったら、この ignore を消す。
+      - dependency-name: typescript
+        versions:
+          - ">=6.1.0"
     groups:
       # Next.js と eslint-config-next は同じ版に揃える必要があるため1本にまとめる
       nextjs:
