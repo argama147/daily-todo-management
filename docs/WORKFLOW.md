@@ -19,7 +19,7 @@
 |---|---|---|
 | オーナー | アーガマ | 何をやるかの判断、仕様の確定、PR のレビュー、Ready for review への切り替え、マージ、本番の確認 |
 | Claude（Claude Duet・Claude Code） | Claude | 調査、仕様Issue の下書き、実装、Draft PR の作成、CI の確認、報告。どの Claude が受け持つかは 9. |
-| Claude Code Action | Issue / コメントの `@claude` | オーナーが `@claude` と書いたときだけ動く（`claude.yml`）。この仕組みは残す（決めてほしい点 8、2026-12-17 決定）。許すコマンドは、CI と同じビルド・テスト（Web 版の npm、bff/ の npm、mobile/shared の Gradle）と、確認用に読むだけの git・gh。マージ・クローズ・編集はさせない（2026-12-24 アーガマが「両方足す」と決定） |
+| Claude Code Action | Issue / コメントの `@claude` | オーナーが `@claude` と書いたときだけ動く（`claude.yml`）。この仕組みは残す（決めてほしい点 8、2026-12-17 決定）。許すコマンドは、CI と同じビルド・テスト（Web 版の npm、bff/ の npm、mobile/shared と mobile/android の Gradle）と、確認用に読むだけの git・gh。マージ・クローズ・編集と、アプリの署名・公開はさせない（2026-12-24 アーガマが「両方足す」、2026-12-29 に mobile/android を「許す」と決定） |
 
 **Claude がしないこと**: `main` への直接 push、PR のマージ、Ready for review への切り替え、本番デプロイの操作、Vercel や Google Cloud の設定変更、リポジトリ外への公開や連絡。
 

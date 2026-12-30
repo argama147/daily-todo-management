@@ -14,7 +14,6 @@ flowchart TD
   mock --> spec["claude.ai<br/>画面の文書と仕様Issue の案"]
   spec --> ok["アーガマさん<br/>内容を確定する"]
   ok --> impl["Claude Code<br/>実装、テスト、Draft PR"]
-  q2["アーガマさん<br/>@claude に許すコマンドを決める（未決 2）"] --> impl
   impl --> merge["アーガマさん<br/>マージ"]
   merge -->|"次の画面へ"| mock
   classDef chat stroke:#7c3aed,stroke-width:3px
@@ -22,7 +21,7 @@ flowchart TD
   classDef you stroke:#d97706,stroke-width:3px
   class mock,spec chat
   class impl code
-  class q1,q2,ok,merge you
+  class q1,ok,merge you
 ```
 
 紫の枠は claude.ai、緑の枠は Claude Code、オレンジの枠はアーガマさんです。
@@ -30,8 +29,8 @@ flowchart TD
 | だれが | 先に読む文書 | 最初の作業 |
 | --- | --- | --- |
 | claude.ai | この文書 → [process.md の「画面を作る順番」](process.md#画面を作る順番) → [spec.md の「カードの詳細ダイアログ」](spec.md#カードの詳細ダイアログ決定) → [tasks-screen.md](tasks-screen.md)（見本になる画面の文書） | 詳細と追加のモックを作り、決めることを1問ずつ聞く（未決 1 の答えが「詳細と追加」のとき） |
-| Claude Code | [mobile/CLAUDE.md](../CLAUDE.md) → この文書 → [android/README.md](../android/README.md) | 仕様Issue が確定するまでは、画面の実装を始めない。その間に、未決 2 の答えが来たら `claude.yml` を直す PR を作る。未決 3 は画面とは別の作業で、答えを待たずに画面へ進んでよい |
-| アーガマさん | 下の「決めてほしいこと」と「アーガマさんの操作」 | 未決 1・2 に答える |
+| Claude Code | [mobile/CLAUDE.md](../CLAUDE.md) → この文書 → [android/README.md](../android/README.md) | 仕様Issue が確定するまでは、画面の実装を始めない。未決 3 は画面とは別の作業で、答えを待たずに画面へ進んでよい |
+| アーガマさん | 下の「決めてほしいこと」と「アーガマさんの操作」 | 未決 1 に答える |
 
 claude.ai からリポジトリに書き込めないときは、できた文章を Claude Code に渡し、文書の PR と仕様Issue にします。会話の中だけに残すと、次の人が読めません。
 
@@ -139,12 +138,11 @@ H1 の操作が先に終わったら、5 を 2〜4 より前にしてもかま�
 
 ## 決めてほしいこと
 
-上から1問ずつ聞きます。1 と 2 は、次の作業を始める前に要ります。
+上から1問ずつ聞きます。1 は、次の作業を始める前に要ります。
 
 | # | 決めること | 推奨 | 理由 | いつまでに |
 | --- | --- | --- | --- | --- |
 | 1 | 次に作る画面 | 詳細と追加 | 一覧のカードをタップした先がまだなく、これができると毎日の操作がひととおりそろう | モックを始める前 |
-| 2 | GitHub 上の `@claude` に、Android アプリのビルドとテスト（`mobile/android` の Gradle）を許すか | 許す | 今許しているのは Web版、BFF、共通ビルドだけなので、画面を作ってもビルドとテストで確かめられない。手元の Claude Code だけで作るなら、要らない | 画面の実装を始める前 |
 | 3 | 外の人の PR を閉じる `restrict-contributions.yml` が動かない件 | GitHub の設定で PR を作れる人を共同作業者だけにし、ワークフローから PR の処理を消す | GitHub が 2026-12-02 に、公開リポジトリの `pull_request_target` を初期設定で止めた。元に戻すと、今の条件では Dependabot の PR も閉じてしまう。外からの PR は今まで1件もない | 急ぎではない |
 | 4 | BFF の一覧が、リスト23個くらいを超えると毎回失敗する見込みの件 | 自分のリストが20個より少なければ、このまま内部テストを始め、一般公開の前に決める | 上限と広げ方は [bff/README.md の「上限」](../../bff/README.md#上限2026-12-23-に公式の文書で確認)にある | H2 の前 |
 | 5 | 一般公開の時期 | 内部テストが終わってから決める | 100人を超えて使ってもらうには Google の審査が要る。その前に [design.md の「未決事項」](design.md#未決事項と次のステップ)の2つを済ませる | リリースの前 |
@@ -183,7 +181,7 @@ Web版を Cloudflare に移す前に決めます。どちらもモバイル版�
 | 場面 | 起きること | どうするか |
 | --- | --- | --- |
 | Issue や PR のコメントに `@claude` と書く | その場で Claude Code が動き出す。仕様Issue の本文に書くと、作った瞬間に動く | 仕様が確定してから書く |
-| `@claude` に画面を頼む | `mobile/android` の Gradle は許可がない。1回の実行は30分まで | 未決 2 を先に決める。`@v1` に上げてから実装を頼んだ記録はまだないので、最初は小さい作業で試す |
+| `@claude` に画面を頼む | `mobile/android` のビルドとテストは動かせる（2026-12-29 に決定）。1回の実行は60分まで | `@v1` に上げてから実装を頼んだ記録はまだないので、最初は小さい作業で試す。60分で終わらない大きさの作業は、分けて頼む |
 | `@claude` に BFF を頼む | Node 22 で動く。BFF の CI は Node 26 | 最後は BFF CI の結果で確かめる |
 | クラウドの Claude Code でビルドする | Google Maven（dl.google.com）につながらない環境では、アプリも共通ビルドもビルドできない | PR の CI で確かめる。PR の前に試すときは、ブランチだけで動く一時的なワークフローを足し、PR を出す前に消す |
 | 基準画像を作り直す | 今の画像は GitHub Actions（Linux）で作った。ほかの OS で同じになるかは確かめていない | 差が出たら Linux で作り直す。CI の差分画像のコメントも見る |
