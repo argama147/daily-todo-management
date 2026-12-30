@@ -30,7 +30,7 @@ flowchart TD
 | だれが | 先に読む文書 | 最初の作業 |
 | --- | --- | --- |
 | claude.ai | この文書 → [process.md の「画面を作る順番」](process.md#画面を作る順番) → [spec.md の「カードの詳細ダイアログ」](spec.md#カードの詳細ダイアログ決定) → [tasks-screen.md](tasks-screen.md)（見本になる画面の文書） | 詳細と追加のモックを作り、決めることを1問ずつ聞く（未決 1 の答えが「詳細と追加」のとき） |
-| Claude Code | [mobile/CLAUDE.md](../CLAUDE.md) → この文書 → [android/README.md](../android/README.md) | 仕様Issue が確定するまでは、画面の実装を始めない。その間に、未決 2 の答えが来たら `claude.yml` を直す PR を作る。ほかの未決の答えを待たずに画面へ進んでよい |
+| Claude Code | [mobile/CLAUDE.md](../CLAUDE.md) → この文書 → [android/README.md](../android/README.md) | 仕様Issue が確定するまでは、画面の実装を始めない。その間に、未決 2 の答えが来たら `claude.yml` を直す PR を作る。未決 3 は画面とは別の作業で、答えを待たずに画面へ進んでよい |
 | アーガマさん | 下の「決めてほしいこと」と「アーガマさんの操作」 | 未決 1・2 に答える |
 
 claude.ai からリポジトリに書き込めないときは、できた文章を Claude Code に渡し、文書の PR と仕様Issue にします。会話の中だけに残すと、次の人が読めません。
@@ -145,6 +145,7 @@ H1 の操作が先に終わったら、5 を 2〜4 より前にしてもかま�
 | --- | --- | --- | --- | --- |
 | 1 | 次に作る画面 | 詳細と追加 | 一覧のカードをタップした先がまだなく、これができると毎日の操作がひととおりそろう | モックを始める前 |
 | 2 | GitHub 上の `@claude` に、Android アプリのビルドとテスト（`mobile/android` の Gradle）を許すか | 許す | 今許しているのは Web版、BFF、共通ビルドだけなので、画面を作ってもビルドとテストで確かめられない。手元の Claude Code だけで作るなら、要らない | 画面の実装を始める前 |
+| 3 | 外の人の PR を閉じる `restrict-contributions.yml` が動かない件 | GitHub の設定で PR を作れる人を共同作業者だけにし、ワークフローから PR の処理を消す | GitHub が 2026-12-02 に、公開リポジトリの `pull_request_target` を初期設定で止めた。元に戻すと、今の条件では Dependabot の PR も閉じてしまう。外からの PR は今まで1件もない | 急ぎではない |
 | 4 | BFF の一覧が、リスト23個くらいを超えると毎回失敗する見込みの件 | 自分のリストが20個より少なければ、このまま内部テストを始め、一般公開の前に決める | 上限と広げ方は [bff/README.md の「上限」](../../bff/README.md#上限2026-12-23-に公式の文書で確認)にある | H2 の前 |
 | 5 | 一般公開の時期 | 内部テストが終わってから決める | 100人を超えて使ってもらうには Google の審査が要る。その前に [design.md の「未決事項」](design.md#未決事項と次のステップ)の2つを済ませる | リリースの前 |
 
@@ -174,7 +175,7 @@ Web版を Cloudflare に移す前に決めます。どちらもモバイル版�
 | H1 | Google Cloud に BFF 用と Android 用のクライアントを作る | 終わったかは未確認 | [implementation-prep.md の「H1 の手順」](implementation-prep.md#h1-の手順) |
 | H2 | Cloudflare の Workers と D1 | まだ | [implementation-prep.md の「アーガマさんがする準備」](implementation-prep.md#アーガマさんがする準備) |
 | H3 | main の必須チェックに「モバイル CI 結果」と「BFF CI 結果」を足す | まだ（ルールセットに必須チェックがないことを確認） | [implementation-prep.md の「H3 の手順」](implementation-prep.md#h3-の手順) |
-| — | 外の人が PR を作れないようにする | 2026-12-29 に、GitHub の設定で止めると決定。操作が終わったかは未確認 | Settings → General → Features の Pull requests を「Collaborators only」にする（[docs/WORKFLOW.md](../../docs/WORKFLOW.md) の 1.） |
+| — | 外の人が PR を作れないようにする（未決 3 の答え） | 2026-12-29 に、GitHub の設定で止めると決定。設定はまだ（2026-12-30 に確認） | Settings → General → Features の Pull requests を「Collaborators only」にする（[docs/WORKFLOW.md](../../docs/WORKFLOW.md) の 1.） |
 | — | 確認用に作ったブランチ `tmp/mobile-shared-ci-check` を消す | まだ残っている | GitHub のブランチ一覧から削除する。Claude の権限では消せない |
 
 ## はまりやすい点
