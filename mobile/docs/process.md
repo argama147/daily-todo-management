@@ -156,7 +156,7 @@ Web版の lint と build の CI は、Web版のメンテナンスで別に扱い
 | Claude Duet（このチャンネル） | 文書の作成と更新、決めることのとりまとめ、仕様Issue の下書き、タスクでの進み具合の管理、リポジトリを読んでの確認、PR の確認。2026-12-30 からは claude.ai に移し（2026-12-28 本人が「12月30日から」と決定）、PR の確認は Claude Code に移す（[docs/WORKFLOW.md](../../docs/WORKFLOW.md) の 9.） |
 | Claude Code（Issue に @claude、または本人の端末） | 実装とテスト、Draft PR の作成（2026-12-19 本人が決定）。2026-12-30 からは、Copilot の指摘を 1 件ずつ確かめ、直すか、直さない理由を PR に書く。同じ規則（mobile/CLAUDE.md）で動く |
 | Copilot | Draft PR を出したときに自動で 1 回レビューする（深さは Lite、2026-12-28 本人が決定）。承認はマージの条件にしない |
-| GitHub Actions | CI の実行、@claude の受付、オーナー以外の Issue・PR を閉じる |
+| GitHub Actions | CI の実行、@claude の受付、オーナー以外の Issue を閉じる |
 
 GitHub への書き込み連携は今付けました（P12）。ブランチと Draft PR は Claude が作り、Ready for review への切り替えとマージは本人がします（P6）。
 
