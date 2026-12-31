@@ -66,6 +66,8 @@ type FakeOptions = {
   intercept?: (request: TasksRequest) => Response | Promise<Response> | undefined;
   /** トークンのエンドポイント */
   token?: (form: URLSearchParams) => Response;
+  /** まとめた呼び出し（batch）の全体の応答を差し替える。parts は中の応答で、undefined を返せば、ふつうに答える */
+  batch?: (parts: string[], boundary: string) => Response | Promise<Response> | undefined;
 };
 
 function matches(task: RawTask, query: Record<string, string>): boolean {
@@ -141,11 +143,71 @@ function move(
   return Response.json(placed[index]);
 }
 
-/** 戻り値の requests に、Tasks API に届いた要求が順に入る。refreshes はトークンを取り直した回数。 */
-export function mockTasksApi({ lists, tasks = {}, assigned = {}, intercept, token }: FakeOptions) {
-  const seen = { requests: [] as TasksRequest[], refreshes: 0, maxInFlight: 0 };
+/** 応答1つを、batch の応答の部分にする。形は、2026-12-31 に本物の https://tasks.googleapis.com/batch が返したものにそろえた。 */
+async function toPart(id: string, res: Response): Promise<string> {
+  const retryAfter = res.headers.get("Retry-After");
+  return [
+    "Content-Type: application/http",
+    `Content-ID: <response-${id}>`,
+    "",
+    `HTTP/1.1 ${res.status} ${res.status === 200 ? "OK" : "Error"}`,
+    ...(retryAfter === null ? [] : [`Retry-After: ${retryAfter}`]),
+    "Vary: Origin",
+    "Content-Type: application/json; charset=UTF-8",
+    "",
+    await res.text(),
+  ].join("\r\n");
+}
+
+/** batch の要求を読み、中の GET を1つずつ handle に渡す。外側の Authorization は、中の要求にも効く。 */
+async function handleBatch(
+  request: Request,
+  handle: (input: string, init: RequestInit) => Promise<Response>,
+  respond: FakeOptions["batch"],
+): Promise<Response> {
+  expect(request.method).toBe("POST");
+  const sent = /^multipart\/mixed; boundary=(\S+)$/.exec(request.headers.get("Content-Type") ?? "")?.[1];
+  const body = await request.text();
+  expect(body.endsWith(`\r\n--${sent}--\r\n`)).toBe(true);
+  const sentParts = body.slice(0, body.lastIndexOf(`--${sent}--`)).split(`--${sent}\r\n`).slice(1);
+  expect(sentParts.length).toBeGreaterThan(0);
+  expect(sentParts.length).toBeLessThanOrEqual(50);
+  const Authorization = request.headers.get("Authorization") ?? "";
+  const parts = await Promise.all(
+    sentParts.map(async (part) => {
+      const [, id = "", path = ""] =
+        /^Content-Type: application\/http\r\nContent-ID: <([^>]+)>\r\n\r\nGET (\/tasks\/v1\/\S+) HTTP\/1\.1\r\nAccept: application\/json\r\n\r\n\r\n$/.exec(
+          part,
+        ) ?? [];
+      expect(path).not.toBe("");
+      return toPart(id, await handle(`https://tasks.googleapis.com${path}`, { headers: { Authorization } }));
+    }),
+  );
+  // 本物は順番を約束していないので、逆の順で返す
+  parts.reverse();
+  const boundary = "batch_response-1";
+  return (
+    (await respond?.(parts, boundary)) ??
+    new Response(`\r\n${parts.map((part) => `--${boundary}\r\n${part}\r\n`).join("")}--${boundary}--\r\n`, {
+      headers: { "Content-Type": `multipart/mixed; boundary=${boundary}` },
+    })
+  );
+}
+
+/**
+ * 戻り値の requests に、Tasks API に届いた要求が順に入る（batch は中の要求を1つずつ数える）。refreshes はトークンを取り直した回数。
+ * fetches は外への呼び出しの回数で、batch は1回、トークンの取り直しも1回と数える（Workers の上限と同じ数え方）。
+ */
+export function mockTasksApi({ lists, tasks = {}, assigned = {}, intercept, token, batch }: FakeOptions) {
+  const seen = { requests: [] as TasksRequest[], refreshes: 0, maxInFlight: 0, fetches: 0 };
   let inFlight = 0;
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    seen.fetches++;
+    const request = new Request(input, init);
+    if (request.url === "https://tasks.googleapis.com/batch") return handleBatch(request, handle, batch);
+    return handle(input, init);
+  });
+  const handle = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);
     const url = new URL(request.url);
     if (url.origin === "https://oauth2.googleapis.com") {
@@ -202,6 +264,6 @@ export function mockTasksApi({ lists, tasks = {}, assigned = {}, intercept, toke
     }
     const items = (tasks[entry.target] ?? []).filter((task) => matches(task, entry.query));
     return page(items, entry.query, 20, 100);
-  });
+  };
   return seen;
 }

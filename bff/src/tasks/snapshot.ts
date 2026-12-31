@@ -3,9 +3,9 @@ import type { GoogleTasksClient } from "../google/tasks-client";
 import { nextPageToken, pageItems, type Task, type TaskList, toTask, toTaskList } from "./google-model";
 
 /** Google の1ページの上限（tasks.list）。tasklists.list も同じにそろえる。 */
-const PAGE_SIZE = "100";
+export const PAGE_SIZE = "100";
 /** 1リストで返すタスクの上限（D4）。未完了と完了を合わせて数え、未完了を先に残す。 */
-const MAX_TASKS_PER_LIST = 1000;
+export const MAX_TASKS_PER_LIST = 1000;
 /** 同時に進める取得の数。Workers が同時に応答を待てる接続は6本まで。 */
 const CONCURRENCY = 6;
 
@@ -24,7 +24,7 @@ export async function fetchTaskLists(client: GoogleTasksClient): Promise<TaskLis
   return lists;
 }
 
-type Fetched = { tasks: Task[]; truncated: boolean };
+export type Fetched = { tasks: Task[]; truncated: boolean };
 
 /**
  * すべてのリストのタスクを取る。未完了は全部、完了は completedMin（ミリ秒）以降だけで、null なら取らない。
@@ -66,6 +66,15 @@ export async function fetchTasks(
     throw new ApiError(502, "UPSTREAM_ERROR", `tasks.list failed for ${failedLists.size} of ${lists.length} lists`);
   }
 
+  return mergeFetched(lists, open, completed);
+}
+
+/** リストごとの未完了と完了を、1リスト1,000件までにして、1つにまとめる。 */
+export function mergeFetched(
+  lists: readonly TaskList[],
+  open: ReadonlyMap<string, Fetched>,
+  completed: ReadonlyMap<string, Fetched>,
+): Fetched {
   let truncated = false;
   // 取っている間に完了・移動したタスクは2回現れることがあるので、新しいほうだけを残す
   const byId = new Map<string, Task>();
