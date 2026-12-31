@@ -44,10 +44,11 @@ flowchart LR
 | `src/google/oauth.ts` | Google のトークンのエンドポイントの呼び出しと、id\_token の確認 |
 | `src/google/encryption.ts` | Google のトークンの暗号化（AES-256-GCM） |
 | `src/google/accounts.ts` | Google のトークンの保存と更新。`getGoogleAccessToken` が access\_token を渡す |
-| `src/google/tasks-client.ts` | Google Tasks API の呼び出し。401 の取り直し、時間切れ、エラーの変換。T1〜T6 はここを通す |
+| `src/google/tasks-client.ts` | Google Tasks API の呼び出し。401 の取り直し、時間切れ、エラーの変換。T1〜T6 はここを通す。T1 のまとめた呼び出しは `getMany` |
+| `src/google/batch.ts` | Google の batch（multipart/mixed）の要求の組み立てと、応答の読み取り（Content-ID で送った順に戻す） |
 | `src/google/http.ts` | Google の応答の読み取りと、回数制限のエラー |
 | `src/tasks/handlers.ts` | T1〜T6 の中身 |
-| `src/tasks/snapshot.ts` | リストとタスクの集め方。ページ送り、1,000件の打ち切り、一部の失敗 |
+| `src/tasks/snapshot.ts` | リストとタスクの集め方。50件ずつのまとめ方、続きのページ、1,000件の打ち切り、一部の失敗 |
 | `src/tasks/task-input.ts` | T3〜T5 のボディの確認と、Google に送る形への変換 |
 | `src/tasks/google-model.ts` | Google のリスト・タスクから契約の形への変換 |
 | `src/request-body.ts` | JSON のボディの読み取りと、契約にない項目の 400 |
@@ -62,6 +63,7 @@ flowchart LR
 | `test/session.test.ts` | 15分・90日の期限、refreshToken の入れ替わり、60秒の猶予、サインアウト、最後の端末の後片付け |
 | `test/google-signin.test.ts` | A1 の分岐、暗号化、access\_token の更新、許可がなくなったとき |
 | `test/task-lists.test.ts` | T1・T2 のページ送り、打ち切り、一部の失敗、Google のエラーの変換 |
+| `test/task-batch.test.ts` | batch の組み立てと読み取り、外への呼び出しの回数、続きのページ、一部の失敗、応答の欠け、ログ |
 | `test/task-changes.test.ts` | T3・T4 で Google に送る中身、入力の確認、やり直さないこと、Google のエラーの変換 |
 | `test/task-moves.test.ts` | T5・T6 で Google に送る中身、親の引き継ぎ、取り消し、やり直さないこと、Google のエラーの変換 |
 | `test/google.ts`、`test/google-tasks.ts` | Google（トークンと Tasks API）の代わりに応答を返す道具。本物の Google には接続しない |
@@ -147,44 +149,53 @@ stateDiagram-v2
 
 ## 一覧の取り方（T1・T2）
 
-T1 は、リスト一覧を取ってから、リストごとに「未完了」と「完了」を別々に取ります。並べ分けはアプリがするので、BFF は集めて形を直すだけです。
+T1 は、リスト一覧を取ってから、リストごとに「未完了」と「完了」を別々に取ります。この取得は Google の batch（`https://tasks.googleapis.com/batch`）にまとめて送ります。並べ分けはアプリがするので、BFF は集めて形を直すだけです。
 
 ```mermaid
 flowchart TD
   t1["T1 snapshot"] --> lists["リスト一覧を全ページ取る"]
-  lists --> pool["リストごとの取得を、同時に6本まで進める"]
-  pool --> open["未完了<br/>showCompleted=false"]
-  pool --> done["完了（completedMin があるときだけ）<br/>showCompleted・showHidden・completedMin"]
-  open & done --> page{"続きのページがある？"}
-  page -->|"ある・1,000件未満"| pool
+  lists --> jobs["リストごとの取得を並べる<br/>未完了 showCompleted=false<br/>完了（completedMin があるときだけ）"]
+  jobs --> batch["50件ずつ batch にまとめ、1つずつ順に送る"]
+  batch --> page{"続きのページがある？"}
+  page -->|"ある・1,000件未満"| jobs
   page -->|"ある・1,000件に届いた"| cut["打ち切り<br/>truncated を true"]
   page -->|"ない"| merge["まとめて返す"]
   cut --> merge
-  open & done -->|"どれか1つでも失敗"| fail["残りをやめて 502（D6）"]
+  batch -->|"中の応答が1つでも失敗・欠けた"| fail["残りのまとまりを送らず 502（D6）"]
 ```
+
+| リストの数（どれも100件以下） | 1つずつ取ると | まとめたとき |
+| --- | --- | --- |
+| 21個 | 43回 | 2回 |
+| 50個 | 101回（無料枠の上限を超える） | 3回 |
+| 100個 | 201回（無料枠の上限を超える） | 5回 |
+
+access\_token を取り直すと1〜2回増えます。Google の側には、中の要求が1つずつ届くので、Tasks API の1日の回数は、1つずつ取るときと同じ数だけ数えられるとみておく（文書にはない）。
 
 | 決まり | 理由 |
 | --- | --- |
+| 1回の batch に入れるのは50件まで。2つ以上あるときは1つずつ順に送る | Tasks API の文書に上限はない。Gmail の文書が勧める50にそろえ、回数制限に当たりにくくする |
+| 応答は Content-ID で送った順に戻す。足りない・読めないものは、空のリストとみなさず 502 | Google は応答の順番を約束していない。タスクが消えたように見せない |
 | 1リスト1,000件（D4）は、未完了と完了を合わせて数え、未完了を先に残す | 契約の「1リスト1,000件」のとおり。やることのほうが、終わったことより大事 |
-| 失敗が1つ分かったら、まだ始めていない取得をやめる | どうせ 502 になるので、Google の回数を無駄に使わない |
+| 1つでも失敗したら全体を 502 にし、残りのまとまりを送らない | D6。Google の回数を無駄に使わない |
 | 回数制限・許可の取り消し・許可なしは、1つのリストだけでも 502 にせず、429・401・403 で返す | アプリの動きが違う（待つ、サインインし直す、許可を求め直す） |
-| 401 なら access\_token を1回だけ取り直す | 期限の計算がずれたときに直る。許可の取り消しなら、取り直しの段階で分かる |
-| 時間切れは、Google への1回が10秒、全体が25秒 | アプリの時間切れ（30秒）より先に、契約の形で答える |
+| 401 なら access\_token を1回だけ取り直し、batch 全体を送り直す | 期限の計算がずれたときに直る。読むだけなので、2回送っても変わらない |
+| 時間切れは、全体の25秒だけ（batch には1件用の10秒をかけない） | 何件分も待つので、10秒では足りないおそれがある。アプリの時間切れ（30秒）より先に、契約の形で答える |
+| 中の失敗が何件あっても、ログは1行にまとめる。トークンとタスクの中身は出さない | 最大50行になるのを防ぐ |
 | 取っている間に完了・移動して2回現れたタスクは、新しいほうだけを返す | 同じ ID のタスクが2つあると、アプリの一覧が壊れる |
 | `fetchedAt` は、取り始めた時刻 | 取っている間の変更が入っているとは限らない |
 
-### 上限（2026-12-23 に公式の文書で確認）
+### 上限（2026-12-31 に公式の文書で確認）
 
 | 上限 | 値 | T1 での使い方 |
 | --- | --- | --- |
-| Workers から外への呼び出し（1つの要求につき） | 無料 50回、有料 10,000回 | 1 ＋ リスト数 × 2 ＋ 100件を超えたぶんのページ数 ＋ トークンの取り直し（0〜2回） |
-| Workers が同時に応答を待てる接続 | 6本 | 6本まで |
-| Workers の CPU 時間（待ち時間は数えない） | 無料 10ミリ秒、有料は既定で30秒 | 手元の目安で1,000件あたり約3ミリ秒 |
-| Google Tasks API | 1日 50,000回（数える単位は文書にない。同じプロジェクトの Web版も合わせて数えられるとみておく） | リスト10個なら1回の更新で21回。1日に約2,300回の更新ぶん |
+| Workers から外への呼び出し（1つの要求につき） | 無料 50回、有料 10,000回 | 1 ＋ 切り上げ（取得の数 ÷ 50）。取得の数は、リスト数 × 2 ＋ 100件を超えたぶんのページ数。トークンの取り直しで1〜2回増える |
+| Workers の CPU 時間（待ち時間は数えない） | 無料 10ミリ秒、有料は既定で30秒 | 手元の目安で、リスト21個・約1,000件のとき最初の1回が約6ミリ秒、リスト100個・1,000件で約10ミリ秒。Workers での実測はデプロイ後 |
+| Google Tasks API | 1日 50,000回（batch の数え方は文書にない。Gmail・Calendar は中の要求を1つずつ数える） | リスト10個なら1回の更新で21回。1日に約2,300回の更新ぶん |
 
-無料枠では、**リストが23個くらいを超えるか、100件を超えるリストがいくつもあると、T1 が毎回 502 になる見込みです**（例: リスト10個なら、100件を超えたぶんの追加のページは27ページまで）。近づいたかどうかは、エラーのログの `calls` で分かります。広げる方法は、Workers を有料（月5ドルから）にするか、Google の一括呼び出し（batch）にまとめるかで、初めてデプロイする前（H2）に決めます。
+無料枠でも、リスト100個で5回、リスト100個すべてに未完了が1,000件ずつあっても23回で収まります。**次に当たりそうな上限は CPU 時間です**。近づいたかどうかは、エラーのログの `calls` と、Cloudflare の画面の CPU 時間で分かります。無料枠のまま進めることは 2026-12-31 に決まりました。本物の Google での確かめ（回数制限、時間、使用回数の数え方）は H1 の後、H2 のデプロイの後に CPU 時間を見ます。
 
-出典: [Workers の上限](https://developers.cloudflare.com/workers/platform/limits/)、[Workers の料金](https://developers.cloudflare.com/workers/platform/pricing/)、[Tasks API の上限](https://developers.google.com/workspace/tasks/limits)、[tasks.list](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/list)
+出典: [Workers の上限](https://developers.cloudflare.com/workers/platform/limits/)、[API ごとの batch が残っていること](https://developers.googleblog.com/en/discontinuing-support-for-json-rpc-and-global-http-batch-endpoints/)、[Gmail の batch](https://developers.google.com/workspace/gmail/api/guides/batch)、[Workers の料金](https://developers.cloudflare.com/workers/platform/pricing/)、[Tasks API の上限](https://developers.google.com/workspace/tasks/limits)、[tasks.list](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/list)
 
 ## 追加と変更（T3・T4）
 
