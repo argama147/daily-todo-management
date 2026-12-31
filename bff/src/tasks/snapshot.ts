@@ -6,8 +6,11 @@ import { nextPageToken, pageItems, type Task, type TaskList, toTask, toTaskList 
 const PAGE_SIZE = "100";
 /** 1リストで返すタスクの上限（D4）。未完了と完了を合わせて数え、未完了を先に残す。 */
 const MAX_TASKS_PER_LIST = 1000;
-/** 同時に進める取得の数。Workers が同時に応答を待てる接続は6本まで。 */
-const CONCURRENCY = 6;
+/**
+ * 1回にまとめる GET の数。Tasks API の文書に上限の記載はないので、
+ * Gmail の文書が勧める「50まで」（それより多いと回数制限に当たりやすい）にそろえる。
+ */
+export const BATCH_SIZE = 50;
 
 /** リスト一覧を全ページ取る。 */
 export async function fetchTaskLists(client: GoogleTasksClient): Promise<TaskList[]> {
@@ -26,46 +29,109 @@ export async function fetchTaskLists(client: GoogleTasksClient): Promise<TaskLis
 
 type Fetched = { tasks: Task[]; truncated: boolean };
 
+/** 1つのリストの「未完了」か「完了」の取得。続きのページがある間、残る。 */
+type Job = Fetched & {
+  readonly listId: string;
+  readonly filter: Readonly<Record<string, string>>;
+  readonly keep: (task: Task) => boolean;
+  received: number;
+  pageToken: string | null;
+};
+
 /**
  * すべてのリストのタスクを取る。未完了は全部、完了は completedMin（ミリ秒）以降だけで、null なら取らない。
  *
- * 1つでも失敗したら全体を失敗にする（D6）。そのときは、まだ始めていない取得をやめる。
+ * 全リストの1ページ目をまとめて取り、続きがあるものだけを次の回でまとめる。まとめた呼び出しは1つずつ順に送る。
+ * 1つでも失敗したら全体を失敗にし（D6）、残りは送らない。
  */
 export async function fetchTasks(
   client: GoogleTasksClient,
   lists: readonly TaskList[],
   completedMin: number | null,
 ): Promise<Fetched> {
-  const open = new Map<string, Fetched>();
-  const completed = new Map<string, Fetched>();
-  const jobs = lists.flatMap(({ id }) => [
-    { listId: id, run: async () => open.set(id, await fetchOpenTasks(client, id)) },
-    ...(completedMin === null
+  const start = (listId: string, filter: Job["filter"], keep: Job["keep"]): Job => ({
+    listId,
+    filter,
+    keep,
+    tasks: [],
+    received: 0,
+    pageToken: null,
+    truncated: false,
+  });
+  const open = new Map(
+    lists.map(({ id }) => [id, start(id, { showCompleted: "false" }, (task) => task.status === "needsAction")]),
+  );
+  const completed = new Map(
+    completedMin === null
       ? []
-      : [{ listId: id, run: async () => completed.set(id, await fetchCompletedTasks(client, id, completedMin)) }]),
-  ]);
+      : lists.map(({ id }) => [
+          id,
+          start(
+            id,
+            { showCompleted: "true", showHidden: "true", completedMin: new Date(completedMin).toISOString() },
+            (task) => task.completedAt !== null,
+          ),
+        ]),
+  );
+
+  let active = lists.flatMap(({ id }) => [open.get(id), completed.get(id)].filter((job) => job !== undefined));
+  while (active.length > 0) {
+    for (let i = 0; i < active.length; i += BATCH_SIZE) {
+      await runBatch(client, active.slice(i, i + BATCH_SIZE), lists.length);
+    }
+    active = active.filter((job) => job.pageToken !== null && !job.truncated);
+  }
+  return mergeFetched(lists, open, completed);
+}
+
+async function runBatch(client: GoogleTasksClient, jobs: readonly Job[], listCount: number): Promise<void> {
+  const pages = await client.getMany(
+    jobs.map(({ listId, filter, pageToken }) => ({
+      path: `lists/${encodeURIComponent(listId)}/tasks`,
+      query: {
+        maxResults: PAGE_SIZE,
+        showDeleted: "false",
+        showAssigned: "false", // D12
+        ...filter,
+        ...(pageToken !== null && { pageToken }),
+      },
+    })),
+  );
 
   const failedLists = new Set<string>();
-  let fatal: unknown = null;
-  const queue = jobs.values(); // 6本で1つのイテレーターを分け合う
-  const worker = async () => {
-    for (const { listId, run } of queue) {
-      try {
-        await run();
-      } catch (err) {
-        if (err instanceof ApiError && err.code === "UPSTREAM_ERROR") failedLists.add(listId);
-        // 許可の取り消しや回数制限は、502 に丸めずにそのまま伝える
-        else fatal ??= err;
-      }
-      if (fatal !== null || failedLists.size > 0) return;
+  jobs.forEach((job, index) => {
+    try {
+      const page = pages[index];
+      if (page === undefined || page instanceof Error) throw page;
+      readPage(job, page);
+    } catch (err) {
+      // 許可の取り消しや回数制限は、502 に丸めずにそのまま伝える
+      if (!(err instanceof ApiError && err.code === "UPSTREAM_ERROR")) throw err;
+      failedLists.add(job.listId);
     }
-  };
-  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-  if (fatal !== null) throw fatal;
+  });
   if (failedLists.size > 0) {
-    throw new ApiError(502, "UPSTREAM_ERROR", `tasks.list failed for ${failedLists.size} of ${lists.length} lists`);
+    throw new ApiError(502, "UPSTREAM_ERROR", `tasks.list failed for ${failedLists.size} of ${listCount} lists`);
   }
+}
 
+function readPage(job: Job, page: Record<string, unknown>): void {
+  const items = pageItems(page);
+  job.received += items.length;
+  for (const item of items) {
+    const task = toTask(item, job.listId);
+    if (task !== null && job.keep(task)) job.tasks.push(task);
+  }
+  job.pageToken = nextPageToken(page);
+  job.truncated = job.pageToken !== null && job.received >= MAX_TASKS_PER_LIST;
+}
+
+/** リストごとの未完了と完了を、1リスト1,000件までにして、1つにまとめる。 */
+function mergeFetched(
+  lists: readonly TaskList[],
+  open: ReadonlyMap<string, Fetched>,
+  completed: ReadonlyMap<string, Fetched>,
+): Fetched {
   let truncated = false;
   // 取っている間に完了・移動したタスクは2回現れることがあるので、新しいほうだけを残す
   const byId = new Map<string, Task>();
@@ -79,46 +145,4 @@ export async function fetchTasks(
     }
   }
   return { tasks: [...byId.values()], truncated };
-}
-
-const fetchOpenTasks = (client: GoogleTasksClient, listId: string) =>
-  fetchPages(client, listId, { showCompleted: "false" }, (task) => task.status === "needsAction");
-
-const fetchCompletedTasks = (client: GoogleTasksClient, listId: string, completedMin: number) =>
-  fetchPages(
-    client,
-    listId,
-    // Google のアプリで完了したタスクは非表示の扱いなので、showHidden も要る
-    { showCompleted: "true", showHidden: "true", completedMin: new Date(completedMin).toISOString() },
-    // completedMin を渡したときに未完了も混ざるかは文書にないので、ここで除く
-    (task) => task.completedAt !== null,
-  );
-
-/** 1つのリストを、続きがなくなるか1,000件に届くまで取る。まだ続きがあれば truncated を true にする。 */
-async function fetchPages(
-  client: GoogleTasksClient,
-  listId: string,
-  filter: Readonly<Record<string, string>>,
-  keep: (task: Task) => boolean,
-): Promise<Fetched> {
-  const tasks: Task[] = [];
-  let received = 0;
-  let pageToken: string | null = null;
-  do {
-    const page: Record<string, unknown> = await client.get(`lists/${encodeURIComponent(listId)}/tasks`, {
-      maxResults: PAGE_SIZE,
-      showDeleted: "false",
-      showAssigned: "false", // D12
-      ...filter,
-      ...(pageToken !== null && { pageToken }),
-    });
-    const items = pageItems(page);
-    received += items.length;
-    for (const item of items) {
-      const task = toTask(item, listId);
-      if (task !== null && keep(task)) tasks.push(task);
-    }
-    pageToken = nextPageToken(page);
-  } while (pageToken !== null && received < MAX_TASKS_PER_LIST);
-  return { tasks, truncated: pageToken !== null };
 }

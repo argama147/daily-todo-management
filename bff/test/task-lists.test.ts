@@ -286,7 +286,6 @@ describe("T1 一部の失敗（D6）", () => {
   it.each([
     ["5xx", () => tasksError(503, "backendError")],
     ["一覧を取った直後にリストが消えた", () => tasksError(404, "notFound")],
-    ["つながらない", () => Promise.reject(new TypeError("network"))],
     ["応答が JSON ではない", () => new Response("<html>")],
     ["タスクに ID がない", () => Response.json({ items: [{ title: "x" }] })],
     ["items が配列ではない", () => Response.json({ items: {} })],
@@ -295,6 +294,14 @@ describe("T1 一部の失敗（D6）", () => {
     expect(await get("getSnapshot", { completedMin: COMPLETED_MIN })).toMatchObject({
       status: 502,
       body: { error: { code: "UPSTREAM_ERROR", message: "tasks.list failed for 1 of 3 lists", retryable: true } },
+    });
+  });
+
+  it("まとめた呼び出し全体が「つながらない」ときも 502（件数は伝えられない）", async () => {
+    mockTasksApi({ lists, intercept: ({ target }) => (target === "B" ? Promise.reject(new TypeError("network")) : undefined) });
+    expect(await get("getSnapshot", { completedMin: COMPLETED_MIN })).toMatchObject({
+      status: 502,
+      body: { error: { code: "UPSTREAM_ERROR", message: "google tasks api is unreachable", retryable: true } },
     });
   });
 
@@ -307,22 +314,24 @@ describe("T1 一部の失敗（D6）", () => {
     expect((await get("getSnapshot")).status).toBe(502);
   });
 
-  it("失敗が分かったら、まだ始めていない取得をやめる", async () => {
+  it("失敗が分かったら、まだ送っていないまとまりを送らない", async () => {
     const seen = mockTasksApi({
-      lists: Array.from({ length: 40 }, (_, i) => rawList(`L${i}`)),
+      lists: Array.from({ length: 60 }, (_, i) => rawList(`L${i}`)),
       intercept: ({ target }) => (target === "lists" ? undefined : tasksError(500, "backendError")),
     });
-    expect((await get("getSnapshot")).status).toBe(502);
-    expect(seen.requests).toHaveLength(1 + 6);
+    // 未完了と完了で120件、3つのまとまりになる。1つ目で失敗するので、送るのはリスト一覧と1つ目だけ
+    expect((await get("getSnapshot", { completedMin: COMPLETED_MIN })).status).toBe(502);
+    expect(seen.fetches).toBe(2);
+    expect(seen.requests).toHaveLength(1 + 50);
   });
 });
 
 describe("Google への負担", () => {
-  it("同時に呼ぶのは6本まで。数はリスト一覧の1回と、リストごとに未完了・完了の1回ずつ", async () => {
+  it("まとまりは1つずつ順に送る。23個なら、リスト一覧の1回と、46件を入れたまとまり1回", async () => {
     const seen = mockTasksApi({ lists: Array.from({ length: 23 }, (_, i) => rawList(`L${i}`)) });
     await snapshot();
-    expect(seen.maxInFlight).toBe(6);
-    // Workers の無料枠は、外への呼び出しが1つの要求で50回まで。残りの3回はトークンの取り直しの分
+    // Workers の無料枠は、外への呼び出しが1つの要求で50回まで。1つずつ取ると47回になる
+    expect(seen.fetches).toBe(2);
     expect(seen.requests).toHaveLength(47);
   });
 });

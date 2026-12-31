@@ -2,9 +2,12 @@ import type { Session } from "../auth/sessions";
 import type { Clock } from "../clock";
 import { ApiError } from "../errors";
 import { getGoogleAccessToken } from "./accounts";
+import { buildBatch, parseBatch } from "./batch";
 import { asObject, parseObject, rateLimited } from "./http";
 
 const BASE_URL = "https://tasks.googleapis.com/tasks/v1/";
+/** Tasks API の discovery document の rootUrl と batchPath。Tasks API の GET だけをまとめられる。 */
+const BATCH_URL = "https://tasks.googleapis.com/batch";
 /** Google への呼び出し1回の時間切れ。 */
 const CALL_TIMEOUT_MS = 10_000;
 /** 端末からの1つの要求にかけてよい時間。アプリの時間切れ（30秒、design.md）より先に、契約の形で答えるため。 */
@@ -54,6 +57,42 @@ export class GoogleTasksClient {
 
   get(path: string, query: Query): Promise<Record<string, unknown>> {
     return this.request({ method: "GET", path, query });
+  }
+
+  /**
+   * いくつもの GET を、Google への1回の呼び出しにまとめる（batch）。結果は渡した順で、失敗したものは契約のエラーを入れて返す。
+   * まとめた呼び出しの全体が失敗したときは throw する。
+   *
+   * 1つでも 401 なら access_token を取り直して、全部を送り直す。読むだけなので、2回送っても変わらない。
+   */
+  async getMany(
+    gets: readonly { readonly path: string; readonly query: Query }[],
+  ): Promise<(Record<string, unknown> | Error)[]> {
+    const paths = gets.map(({ path, query }) => {
+      const url = toUrl(path, query);
+      return { path: url.pathname + url.search };
+    });
+    let res = await this.sendBatch(paths, await this.accessToken());
+    if (res.status === 401 || res.parts.some((part) => part?.status === 401)) {
+      res = await this.sendBatch(paths, await this.renewAccessToken());
+    }
+    if (res.status !== 200) throw this.toError({ method: "POST", path: "batch" }, res);
+
+    const failed = res.parts.filter((part) => part?.status !== 200);
+    if (failed.length > 0) {
+      // 1つずつ出すと最大50行になるので、1行にまとめる
+      console.error("google tasks batch has failed parts", {
+        parts: gets.length,
+        failed: failed.length,
+        statuses: [...new Set(failed.map((part) => part?.status ?? null))],
+        reasons: [...new Set(failed.flatMap((part) => errorReasons(part?.body ?? null)))],
+        calls: this.calls,
+      });
+    }
+    return res.parts.map((part) => {
+      if (part !== null && part.status !== 200) return classifyError({ method: "GET", path: "" }, part);
+      return part?.body ?? new ApiError(502, "UPSTREAM_ERROR", "google tasks response is malformed");
+    });
   }
 
   /** 1つのタスクを読む。リストかタスクがなければ、notFound を message にした 404 にする。 */
@@ -113,29 +152,46 @@ export class GoogleTasksClient {
   }
 
   private async send({ method, path, query, body }: Call, accessToken: string) {
-    const url = new URL(path, BASE_URL);
-    url.search = new URLSearchParams(query).toString();
+    const res = await this.fetchText(toUrl(path, query), {
+      method,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+        ...(body && { "Content-Type": "application/json" }),
+      },
+      // ボディのない POST にも長さ0のボディを付ける。Content-Length がないと、Google は 411 で断る
+      body: body !== undefined ? JSON.stringify(body) : method === "POST" ? new Uint8Array(0) : null,
+      signal: AbortSignal.any([this.deadline, AbortSignal.timeout(CALL_TIMEOUT_MS)]),
+    });
+    return { status: res.status, retryAfter: res.headers.get("Retry-After"), body: parseObject(res.text) };
+  }
+
+  private async sendBatch(gets: Parameters<typeof buildBatch>[0], accessToken: string) {
+    const { contentType, body } = buildBatch(gets);
+    const res = await this.fetchText(BATCH_URL, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": contentType },
+      body,
+      // 何件分もまとめて待つので、1件用の10秒では足りないおそれがある。全体の時間切れだけにする
+      signal: this.deadline,
+    });
+    const ok = res.status === 200;
+    return {
+      status: res.status,
+      retryAfter: res.headers.get("Retry-After"),
+      body: ok ? null : parseObject(res.text),
+      parts: ok ? parseBatch(res.headers.get("Content-Type"), res.text, gets.length) : [],
+    };
+  }
+
+  private async fetchText(url: URL | string, init: RequestInit) {
     this.calls++;
     try {
-      const res = await fetch(url, {
-        method,
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          Accept: "application/json",
-          ...(body && { "Content-Type": "application/json" }),
-        },
-        // ボディのない POST にも長さ0のボディを付ける。Content-Length がないと、Google は 411 で断る
-        body: body !== undefined ? JSON.stringify(body) : method === "POST" ? new Uint8Array(0) : null,
-        signal: AbortSignal.any([this.deadline, AbortSignal.timeout(CALL_TIMEOUT_MS)]),
-      });
-      return {
-        status: res.status,
-        retryAfter: res.headers.get("Retry-After"),
-        body: parseObject(await res.text()),
-      };
+      const res = await fetch(url, init);
+      return { status: res.status, headers: res.headers, text: await res.text() };
     } catch (err) {
       console.error("google tasks api is unreachable", {
-        method,
+        method: init.method,
         error: err instanceof Error ? err.name : "unknown",
         calls: this.calls,
       });
@@ -143,29 +199,49 @@ export class GoogleTasksClient {
     }
   }
 
-  private toError(
-    { method, notFound, rejected }: Call,
-    { status, retryAfter, body }: Awaited<ReturnType<GoogleTasksClient["send"]>>,
-  ): Error {
-    const reasons = errorReasons(body);
-    console.error("google tasks api returned an error", { method, status, reasons, calls: this.calls });
-    const has = (candidates: readonly string[]) => candidates.some((reason) => reasons.includes(reason));
-
-    if (status === 429 || (status === 403 && has(RATE_LIMIT_REASONS))) return rateLimited(retryAfter);
-    if (status === 403 && has(SCOPE_REASONS)) return new ApiError(403, "SCOPE_MISSING", "tasks scope is missing");
-    if (status === 404 && notFound !== undefined) return new ApiError(404, "NOT_FOUND", notFound);
-    // BFF の確認を通った値を、Google が受け付けなかったとき。何も変わっていない
-    if (rejected !== undefined && (status === 400 || status === 422)) {
-      return new ApiError(400, rejected, "google tasks api rejected the task");
-    }
-    // 401 は、取り直したばかりの access_token も断られたとき。許可の取り消しなら取り直しの段階で分かるので、
-    // ここに来るのは Google の側の異常。一覧の 404 は、リスト一覧を取った直後にリストが消えたとき
-    if (status === 401 || status === 404 || status >= 500) {
-      return new ApiError(502, "UPSTREAM_ERROR", "google tasks api failed");
-    }
-    // API が有効になっていないなど。やり直しても直らないので 500 にする
-    return new Error(`google tasks api rejected the BFF: ${status} ${reasons.join(",")}`);
+  private toError(call: Call, res: GoogleError): Error {
+    const { method } = call;
+    console.error("google tasks api returned an error", {
+      method,
+      status: res.status,
+      reasons: errorReasons(res.body),
+      calls: this.calls,
+    });
+    return classifyError(call, res);
   }
+}
+
+type GoogleError = {
+  readonly status: number;
+  readonly retryAfter: string | null;
+  readonly body: Record<string, unknown> | null;
+};
+
+function toUrl(path: string, query?: Query): URL {
+  const url = new URL(path, BASE_URL);
+  url.search = new URLSearchParams(query).toString();
+  return url;
+}
+
+/** Google の失敗を、契約のエラーにする。 */
+function classifyError({ notFound, rejected }: Call, { status, retryAfter, body }: GoogleError): Error {
+  const reasons = errorReasons(body);
+  const has = (candidates: readonly string[]) => candidates.some((reason) => reasons.includes(reason));
+
+  if (status === 429 || (status === 403 && has(RATE_LIMIT_REASONS))) return rateLimited(retryAfter);
+  if (status === 403 && has(SCOPE_REASONS)) return new ApiError(403, "SCOPE_MISSING", "tasks scope is missing");
+  if (status === 404 && notFound !== undefined) return new ApiError(404, "NOT_FOUND", notFound);
+  // BFF の確認を通った値を、Google が受け付けなかったとき。何も変わっていない
+  if (rejected !== undefined && (status === 400 || status === 422)) {
+    return new ApiError(400, rejected, "google tasks api rejected the task");
+  }
+  // 401 は、取り直したばかりの access_token も断られたとき。許可の取り消しなら取り直しの段階で分かるので、
+  // ここに来るのは Google の側の異常。一覧の 404 は、リスト一覧を取った直後にリストが消えたとき
+  if (status === 401 || status === 404 || status >= 500) {
+    return new ApiError(502, "UPSTREAM_ERROR", "google tasks api failed");
+  }
+  // API が有効になっていないなど。やり直しても直らないので 500 にする
+  return new Error(`google tasks api rejected the BFF: ${status} ${reasons.join(",")}`);
 }
 
 function errorReasons(body: Record<string, unknown> | null): string[] {
