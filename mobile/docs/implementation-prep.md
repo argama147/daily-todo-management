@@ -110,7 +110,7 @@ I5・I7・I8 は共有の `.github/` と `.claude/rules/` を触るので、#162
 | 番号 | どこで | すること | いつまでに | 必要な前提 |
 | --- | --- | --- | --- | --- |
 | H1 | Google Cloud | OAuth 同意画面（テスト中のまま、テストユーザーに自分を追加）、Tasks API の有効化、BFF 用の Web クライアント、Android クライアント（パッケージ名と、開発に使う端末のデバッグ鍵の SHA-1） | 実装フェーズの認証（A1、feature/signin）を始める前 | R2（パッケージ名）と R6（プロジェクト）の答え、I2-android のデバッグ版。BFF 用の Web クライアントだけはどちらも要らず、B5 が終わるころに作る |
-| H2 | Cloudflare | アカウント、Workers の有効化、データベースの作成（D1、R4）、手元の wrangler へのログイン、アドレス `today-todo-api.argama147.com` を Worker につなぐこと | 実装フェーズで BFF を初めてデプロイする前 | 一覧の呼び出し回数の上限をどうするか（[bff/README.md の「上限」](../../bff/README.md#上限2026-12-23-に公式の文書で確認)） |
+| H2 | Cloudflare | アカウント、Workers の有効化、データベースの作成（D1、R4）、手元の wrangler へのログイン、アドレス `today-todo-api.argama147.com` を Worker につなぐこと | 実装フェーズで BFF を初めてデプロイする前 | なし（一覧の呼び出し回数の上限は、まとめて読む形に直して収まった。[handover.md の「BFF の一覧の読み方」](handover.md#bff-の一覧の読み方)） |
 | H3 | GitHub | main のブランチ保護で、モバイル、BFF、Web版の CI を必須チェックにする（「モバイル CI 結果」「BFF CI 結果」「Lint / Type check / Build」の3つのジョブ）。2026-12-31 に設定済み | I5-shared・I7 のマージ後。I5 で中身が増えても設定し直さなくてよい | I5-shared・I7 |
 
 Google Play Console の登録と署名鍵は、テスト〜リリースのフェーズで扱います（P10）。
