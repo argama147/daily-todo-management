@@ -6,7 +6,7 @@
 
 ## 作業の流れ
 
-BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）、残っていた計算（M5）、設定と操作履歴の保存（M6）、BFF の中身（B1〜B5）は終わりました。ドメインとパッケージ名が 2026-12-24 までに決まり、Android アプリの骨組み（I2-android）、書式と静的解析（I3）、テストの枠（I4）、アプリの分の CI（I5）もできました。残りは H3（必須チェックの設定）だけです。実装フェーズは、2026-12-25 の「一覧画面から始める」という決定で始まりました。BFF は、H1 とサインイン画面ができたら本物の Google で確かめます。
+BFF の側（I1・I6・I7）、テンプレートの一本化（I8）、共通ビルドの骨組みと CI（I2-shared・I5-shared）、並べ分け（M2）、BFF との通信（M3）、一覧の保存と更新（M4）、残っていた計算（M5）、設定と操作履歴の保存（M6）、BFF の中身（B1〜B5）は終わりました。ドメインとパッケージ名が 2026-12-24 までに決まり、Android アプリの骨組み（I2-android）、書式と静的解析（I3）、テストの枠（I4）、アプリの分の CI（I5）もできました。最後に残っていた H3（必須チェックの設定）も、2026-12-31 に終わりました。実装フェーズは、2026-12-25 の「一覧画面から始める」という決定で始まりました。BFF は、H1 とサインイン画面ができたら本物の Google で確かめます。
 
 ```mermaid
 flowchart LR
@@ -30,7 +30,8 @@ flowchart LR
   I5["I5 モバイルのCI<br/>Androidの分<br/>済み"]
   H1w["H1 BFF用の<br/>Webクライアント"]
   chk["本物のGoogleで確認"]
-  H["H1の残り・H2・H3"]
+  H["H1の残り・H2"]
+  H3["H3 必須チェック<br/>済み"]
   done(["画面の実装へ"])
   I0 --> I1 & I2s
   I1 --> I6 --> I7
@@ -39,13 +40,14 @@ flowchart LR
   I2s --> I5s --> M2 --> M3 --> M4 --> M5 --> M6
   I2s --> I2a
   dom --> I2a
-  I2a --> I3 & I4 --> I5 --> done
+  I2a --> I3 & I4 --> I5
   I5s --> I5
-  M6 & chk & H & I7 & I8 --> done
+  I5 & I7 --> H3 --> done
+  M6 & chk & H & I8 --> done
   classDef fin stroke:#16a34a,stroke-width:2px
   classDef you stroke:#d97706,stroke-width:3px
   classDef wait stroke:#888888,stroke-width:2px,stroke-dasharray:5 5
-  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3,M4,M5,M6,B,dom,I2a,I3,I4,I5 fin
+  class I0,I1,I6,I7,I8,I2s,I5s,M2,M3,M4,M5,M6,B,dom,I2a,I3,I4,I5,H3 fin
   class H1w,H you
   class chk wait
 ```
@@ -109,7 +111,7 @@ I5・I7・I8 は共有の `.github/` と `.claude/rules/` を触るので、#162
 | --- | --- | --- | --- | --- |
 | H1 | Google Cloud | OAuth 同意画面（テスト中のまま、テストユーザーに自分を追加）、Tasks API の有効化、BFF 用の Web クライアント、Android クライアント（パッケージ名と、開発に使う端末のデバッグ鍵の SHA-1） | 実装フェーズの認証（A1、feature/signin）を始める前 | R2（パッケージ名）と R6（プロジェクト）の答え、I2-android のデバッグ版。BFF 用の Web クライアントだけはどちらも要らず、B5 が終わるころに作る |
 | H2 | Cloudflare | アカウント、Workers の有効化、データベースの作成（D1、R4）、手元の wrangler へのログイン、アドレス `today-todo-api.argama147.com` を Worker につなぐこと | 実装フェーズで BFF を初めてデプロイする前 | 一覧の呼び出し回数の上限をどうするか（[bff/README.md の「上限」](../../bff/README.md#上限2026-12-23-に公式の文書で確認)） |
-| H3 | GitHub | main のブランチ保護で、モバイルと BFF の CI を必須チェックにする（「モバイル CI 結果」と「BFF CI 結果」の2つのジョブ） | I5-shared・I7 のマージ後。I5 で中身が増えても設定し直さなくてよい | I5-shared・I7 |
+| H3 | GitHub | main のブランチ保護で、モバイル、BFF、Web版の CI を必須チェックにする（「モバイル CI 結果」「BFF CI 結果」「Lint / Type check / Build」の3つのジョブ）。2026-12-31 に設定済み | I5-shared・I7 のマージ後。I5 で中身が増えても設定し直さなくてよい | I5-shared・I7 |
 
 Google Play Console の登録と署名鍵は、テスト〜リリースのフェーズで扱います（P10）。
 
@@ -152,18 +154,21 @@ curl -i http://localhost:8787/api/v1/auth/google \
 
 ### H3 の手順
 
-GitHub の Settings > Rules > Rulesets で、今ある「Require PR for main branch」に「Require status checks to pass」を足し、「モバイル CI 結果」と「BFF CI 結果」を入れます。「Require branches to be up to date before merging」は外したままにします。
+2026-12-31 に設定し、GitHub で3つとも効いていることを確かめました。設定をやり直すときのために手順を残します。
 
-- 2つのチェックは、関係のない変更では中身を飛ばして緑になります。Web版だけの PR も止まりません
+GitHub の Settings > Rules > Rulesets で、今ある「Require PR for main branch」に「Require status checks to pass」を足し、「モバイル CI 結果」「BFF CI 結果」「Lint / Type check / Build」の3つを入れます。提供元は GitHub Actions です。「Require branches to be up to date before merging」は外したままにします。
+
+- 保存したら、ルールを開き直して3つが並んでいるかを見ます。2026-12-30 には、項目はオンなのに一覧が空のまま保存されていました。空だと何も止まりません
+- 「モバイル CI 結果」と「BFF CI 結果」は、関係のない変更では中身を飛ばして緑になります。Web版だけの PR も止まりません
 - モバイル CI ができる前に作った PR には「モバイル CI 結果」が付いていないので、main を取り込むまでマージできません
 
 ## フェーズの完了条件
 
-次の4つがそろい、アーガマさんがよいと言ったら実装フェーズに進みます。H3 は残っていますが、2026-12-25 の決定で一覧画面から始めました。
+次の4つがそろい、アーガマさんがよいと言ったら実装フェーズに進みます。2026-12-25 の決定で、H3 を待たずに一覧画面から始めました。H3 は 2026-12-31 に終わり、4つともそろいました。
 
 - [x] I1〜I8 の Draft PR がすべてマージされ、main で CI が緑
 - [x] I0 のラベルがあり、実装フェーズの仕様Issueを spec.yml と mobile・bff のラベルで作れる
-- [ ] H3 の必須チェックが設定されている（H1・H2 は実装フェーズで使う直前まででよい）
+- [x] H3 の必須チェックが設定されている（H1・H2 は実装フェーズで使う直前まででよい）
 - [x] 実装フェーズで最初に作る仕様Issueの候補（画面1つ、または API 1〜2本の大きさ）が並んでいる（一覧画面の #221〜#223）
 
 このフェーズで扱わないもの: 機能の実装、署名とストア、Web版の web/ への移動と Cloudflare への移行。端末のキャッシュの保存方式は、2026-12-23 に DataStore（一覧を JSON で丸ごと）に決まりました（N6）。

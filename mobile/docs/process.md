@@ -40,10 +40,10 @@ argama147/daily-todo-management の main（6d4876c、2026-07-22 の PR #158 マ�
 
 ```mermaid
 flowchart LR
-  p1["1. 仕様<br/>完了"] --> p2["2. 設計<br/>完了"] --> p3["3. API契約<br/>完了"] --> p4["4. 実装準備<br/>H3 だけ残り"] --> p5["5. 実装<br/>今ここ"] --> p6["6. テスト"] --> p7["7. リリース"]
+  p1["1. 仕様<br/>完了"] --> p2["2. 設計<br/>完了"] --> p3["3. API契約<br/>完了"] --> p4["4. 実装準備<br/>完了"] --> p5["5. 実装<br/>今ここ"] --> p6["6. テスト"] --> p7["7. リリース"]
   classDef done stroke:#4a8a46,stroke-width:2px
   classDef now stroke:#3b82f6,stroke-width:4px
-  class p1,p2,p3 done
+  class p1,p2,p3,p4 done
   class p5 now
 ```
 
