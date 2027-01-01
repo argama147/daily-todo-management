@@ -520,6 +520,198 @@ class TasksViewModelTest {
     }
 
     /** 画面と同じように購読しておく */
+    /** 詳細を閉じた後にリストの移動が失敗したら、送り直さず、一覧が「リストを移せませんでした」と伝える。ボタンはなし */
+    @Test
+    fun watchedMoveFailure_showsMoveFailed() = runTest {
+        val viewModel = viewModel()
+        val outcome = CompletableDeferred<Result<Task>>()
+
+        viewModel.onOperationWatched(milk.id, WatchedOperation.MOVE_LIST, outcome)
+        assertNull(content(viewModel).message)
+        outcome.complete(Result.failure(AppException(AppError.Network)))
+
+        assertEquals(TasksMessage.OperationFailed(TaskAction.MOVE_LIST, AppError.Network), content(viewModel).message)
+        assertEquals(emptyList<TaskCall>(), tasks.calls.filterIsInstance<TaskCall.Move>())
+    }
+
+    /** 期限、「未完了に戻す」、元の文字への戻しの失敗も、同じ仕組みで、それぞれの言葉で伝える */
+    @Test
+    fun watchedFailures_useEachOperationsWords() = runTest {
+        val viewModel = viewModel()
+        val expected = mapOf(
+            WatchedOperation.DUE to TaskAction.CHANGE_DUE,
+            WatchedOperation.REOPEN to TaskAction.REOPEN,
+            WatchedOperation.REVERT to TaskAction.REVERT,
+        )
+        expected.forEach { (operation, action) ->
+            val failure = Result.failure<Task>(AppException(AppError.Unavailable))
+            viewModel.onOperationWatched(milk.id, operation, CompletableDeferred(failure))
+
+            assertEquals(TasksMessage.OperationFailed(action, AppError.Unavailable), content(viewModel).message)
+        }
+    }
+
+    /** 成功したら、何も出さない */
+    @Test
+    fun watchedOperationSuccess_showsNothing() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onOperationWatched(milk.id, WatchedOperation.MOVE_LIST, CompletableDeferred(Result.success(milk)))
+
+        assertNull(content(viewModel).message)
+    }
+
+    /** 削除したら、「元に戻す」をすぐ出す。サブタスクの数は渡されたものをそのまま使う */
+    @Test
+    fun delete_showsUndoImmediately() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onDeleteRequested(milk.id, "milk", subtaskCount = 2)
+
+        assertEquals(TasksMessage.Deleted(milk.id, "milk", 2), content(viewModel).message)
+        assertEquals(listOf(milk), tasks.snapshot.value?.undoableDeletes)
+        assertFalse(milk in tasks.snapshot.value!!.tasks)
+    }
+
+    /** 「入力に戻る」の通知と重なっても、「元に戻す」を先に出し、文字の通知は消さずに後で出す */
+    @Test
+    fun deleteAndEditFailure_bothSurvive_undoFirst() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Network
+        viewModel.onEditSubmitted(seeds.id, TaskEdit.Title("種を買う"))
+        tasks.failure = null
+
+        viewModel.onDeleteRequested(milk.id, "milk", subtaskCount = 0)
+
+        assertEquals(TasksMessage.Deleted(milk.id, "milk", 0), content(viewModel).message)
+        viewModel.onMessageShown()
+        assertEquals(
+            TasksMessage.EditFailed(seeds.id, "seeds", listOf(TaskEdit.Title("種を買う")), AppError.Network),
+            content(viewModel).message,
+        )
+    }
+
+    /** 入力に戻る通知が出ている間に、「元に戻す」が来ても、文字の通知は待っているだけで消えない */
+    @Test
+    fun editFailureShown_thenDelete_undoShownThenEditFailureAgain() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Network
+        viewModel.onEditSubmitted(seeds.id, TaskEdit.Notes("袋入り"))
+        tasks.failure = null
+        assertInstanceOf(TasksMessage.EditFailed::class.java, content(viewModel).message)
+
+        viewModel.onDeleteRequested(milk.id, "milk", subtaskCount = 0)
+        assertInstanceOf(TasksMessage.Deleted::class.java, content(viewModel).message)
+        tasks.sendPendingDeletes()
+
+        assertInstanceOf(TasksMessage.EditFailed::class.java, content(viewModel).message)
+    }
+
+    /** そのタスクを削除したら、待っていた入力に戻る通知も、あとから失敗した保存の通知も出さない */
+    @Test
+    fun delete_dropsEditFailuresOfThatTask() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Network
+        viewModel.onEditSubmitted(milk.id, TaskEdit.Title("牛乳を買う"))
+        tasks.failure = null
+        val late = CompletableDeferred<Result<Task>>()
+        viewModel.onEditWatched(milk.id, TaskEdit.Notes("2本"), late)
+
+        viewModel.onDeleteRequested(milk.id, "milk", subtaskCount = 0)
+        late.complete(Result.failure(AppException(AppError.Network)))
+        viewModel.onMessageShown()
+
+        assertNull(content(viewModel).message)
+    }
+
+    /** 「元に戻す」で戻ったら、カードが戻り、通知は消える。書きかけの文字は戻らない */
+    @Test
+    fun undoDelete_restoresCardAndClearsMessage() = runTest {
+        val viewModel = viewModel()
+        viewModel.onDeleteRequested(milk.id, "milk", subtaskCount = 0)
+
+        viewModel.onDeleteUndone(milk.id)
+
+        assertNull(content(viewModel).message)
+        assertTrue(milk in tasks.snapshot.value!!.tasks)
+        assertEquals(emptyList<Task>(), tasks.snapshot.value!!.undoableDeletes)
+    }
+
+    /** undoableDeletes から消えたら、「元に戻す」も消える（画面では5秒を数えない） */
+    @Test
+    fun undoMessage_disappearsWhenLeavingUndoableDeletes() = runTest {
+        val viewModel = viewModel()
+        viewModel.onDeleteRequested(milk.id, "milk", subtaskCount = 0)
+        assertInstanceOf(TasksMessage.Deleted::class.java, content(viewModel).message)
+
+        tasks.sendPendingDeletes()
+
+        assertNull(content(viewModel).message)
+    }
+
+    /** 削除が失敗したら、カードが一覧に戻り、「削除できませんでした」を出す */
+    @Test
+    fun deleteFailure_restoresCardAndShowsReason() = runTest {
+        val viewModel = viewModel()
+        viewModel.onDeleteRequested(milk.id, "milk", subtaskCount = 0)
+
+        tasks.failPendingDelete(milk.id, AppError.Network)
+
+        assertTrue(milk in tasks.snapshot.value!!.tasks)
+        assertEquals(TasksMessage.OperationFailed(TaskAction.DELETE, AppError.Network), content(viewModel).message)
+    }
+
+    /** 2件続けて削除し、1件目が失敗しても、2件目の「元に戻す」は残って使える */
+    @Test
+    fun firstDeleteFails_secondUndoStillWorks() = runTest {
+        val viewModel = viewModel()
+        viewModel.onDeleteRequested(milk.id, "milk", subtaskCount = 0)
+        viewModel.onDeleteRequested(seeds.id, "seeds", subtaskCount = 1)
+        // 最後の1件だけを出す
+        assertEquals(TasksMessage.Deleted(seeds.id, "seeds", 1), content(viewModel).message)
+
+        tasks.failPendingDelete(milk.id, AppError.Network)
+        assertEquals(TasksMessage.Deleted(seeds.id, "seeds", 1), content(viewModel).message)
+
+        viewModel.onDeleteUndone(seeds.id)
+
+        assertTrue(seeds in tasks.snapshot.value!!.tasks)
+        // 残るのは、1件目の失敗の通知
+        assertEquals(TasksMessage.OperationFailed(TaskAction.DELETE, AppError.Network), content(viewModel).message)
+    }
+
+    /** 同じ欄をあとから保存できたら、前の保存が失敗しても、古い文字の通知は出さない */
+    @Test
+    fun laterSaveSucceeded_suppressesEarlierEditFailure() = runTest {
+        val viewModel = viewModel()
+        val first = CompletableDeferred<Result<Task>>()
+        viewModel.onEditWatched(milk.id, TaskEdit.Title("古い題名"), first)
+
+        viewModel.onEditSaved(milk.id, TaskEdit.Title("新しい題名"))
+        first.complete(Result.failure(AppException(AppError.Network)))
+
+        assertNull(content(viewModel).message)
+    }
+
+    /** 別の欄の保存が成功しても、この欄の失敗の通知は残る。すでに出ていた同じ欄の通知は外れる */
+    @Test
+    fun savedEdit_removesOnlyThatFieldFromQueuedFailure() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Network
+        viewModel.onEditSubmitted(milk.id, TaskEdit.Title("牛乳を買う"))
+        viewModel.onEditSubmitted(milk.id, TaskEdit.Notes("2本"))
+        tasks.failure = null
+
+        viewModel.onEditSaved(milk.id, TaskEdit.Title("牛乳"))
+
+        assertEquals(
+            TasksMessage.EditFailed(milk.id, "milk", listOf(TaskEdit.Notes("2本")), AppError.Network),
+            content(viewModel).message,
+        )
+        viewModel.onEditSaved(milk.id, TaskEdit.Notes("3本"))
+        assertNull(content(viewModel).message)
+    }
+
     private fun TestScope.viewModel(): TasksViewModel = TasksViewModel(tasks, settings) { deviceDate }
         .also { viewModel -> backgroundScope.launch(mainDispatcher.dispatcher) { viewModel.uiState.collect {} } }
 

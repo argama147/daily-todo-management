@@ -2,12 +2,15 @@ package com.argama147.todaytodo.feature.taskdetail
 
 import com.argama147.todaytodo.core.testing.FakeTaskRepository
 import com.argama147.todaytodo.core.testing.MainDispatcherExtension
+import com.argama147.todaytodo.core.testing.TEST_LIST
 import com.argama147.todaytodo.core.testing.TaskCall
 import com.argama147.todaytodo.core.testing.testSnapshot
 import com.argama147.todaytodo.core.testing.testTask
 import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.TaskEdit
 import com.argama147.todo.shared.model.TaskId
+import com.argama147.todo.shared.model.TaskList
+import com.argama147.todo.shared.model.TaskListId
 import com.argama147.todo.shared.model.TaskStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -17,10 +20,13 @@ import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.plus
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
@@ -441,5 +447,247 @@ class TaskDetailViewModelTest {
             listOf(TaskEdit.Title("年末の大掃除"), TaskEdit.Notes("窓と床")),
             viewModel.closes.first().pendingEdits,
         )
+    }
+
+    private val garden = TaskList(TaskListId("garden"), "庭")
+
+    private fun useTwoLists() {
+        repository.snapshot.value = testSnapshot(cleaning, fan, lists = listOf(TEST_LIST, garden))
+    }
+
+    /** 移す先は、すべてのリスト */
+    @Test
+    fun content_offersAllLists() = runTest {
+        useTwoLists()
+
+        assertEquals(listOf(TEST_LIST, garden), viewModel().content().lists)
+    }
+
+    /** 選ぶとすぐ移し、詳細のまま。サブタスクも一緒に動く */
+    @Test
+    fun moveToList_movesAndStaysOpen() = runTest {
+        useTwoLists()
+        val viewModel = viewModel()
+
+        viewModel.onMoveToList(garden.id)
+
+        assertEquals(TaskCall.Move(cleaning.id, null, garden.id), repository.calls.last())
+        assertEquals("庭", viewModel.content().listTitle)
+        assertEquals(garden.id, repository.snapshot.value!!.tasks.first { it.id == fan.id }.listId)
+        assertEquals(FieldStatus.Idle, viewModel.content().listMove)
+    }
+
+    /** 今のリストを選んだら、何も送らない */
+    @Test
+    fun moveToCurrentList_sendsNothing() = runTest {
+        useTwoLists()
+        val viewModel = viewModel()
+
+        viewModel.onMoveToList(TEST_LIST.id)
+
+        assertEquals(emptyList<TaskCall>(), repository.calls.filterIsInstance<TaskCall.Move>())
+    }
+
+    /** 移している間は、二重に移せず、削除もできない */
+    @Test
+    fun whileMoving_cannotMoveOrDeleteAgain() = runTest {
+        useTwoLists()
+        val viewModel = viewModel()
+        val gate = CompletableDeferred<AppError?>()
+        repository.moveGate = gate
+
+        viewModel.onMoveToList(garden.id)
+        viewModel.onMoveToList(TEST_LIST.id)
+        viewModel.onDelete()
+
+        assertEquals(FieldStatus.Saving, viewModel.content().listMove)
+        assertEquals(1, repository.calls.count { it is TaskCall.Move })
+        gate.complete(null)
+        assertEquals(FieldStatus.Idle, viewModel.content().listMove)
+    }
+
+    /** 移せなかったら、元のリストに戻り、欄の下に理由を出す */
+    @Test
+    fun moveFailure_revertsAndShowsReason() = runTest {
+        useTwoLists()
+        val viewModel = viewModel()
+        repository.failure = AppError.Network
+
+        viewModel.onMoveToList(garden.id)
+
+        assertEquals(FieldStatus.Failed(AppError.Network), viewModel.content().listMove)
+        assertEquals("マイタスク", viewModel.content().listTitle)
+    }
+
+    /** リストを選ぶ前に、入力中の文字を先に保存する */
+    @Test
+    fun moveToList_savesTypedTextFirst() = runTest {
+        useTwoLists()
+        val viewModel = viewModel()
+        viewModel.onStartEdit(TextField.TITLE)
+        viewModel.onTextChange("年末の大掃除")
+
+        viewModel.onMoveToList(garden.id)
+
+        val calls = repository.calls.filter { it is TaskCall.Edit || it is TaskCall.Move }
+        assertEquals(TaskCall.Edit(cleaning.id, TaskEdit.Title("年末の大掃除")), calls.first())
+        assertEquals(TaskCall.Move(cleaning.id, null, garden.id), calls.last())
+    }
+
+    /** 移す途中で「戻る」を押したら、送り直さず、送っている最中の移動を一覧へ渡す。失敗は一覧が伝える */
+    @Test
+    fun backWhileMoving_handsOverOperation() = runTest {
+        useTwoLists()
+        val viewModel = viewModel()
+        val gate = CompletableDeferred<AppError?>()
+        repository.moveGate = gate
+        viewModel.onMoveToList(garden.id)
+
+        viewModel.onBack()
+        val operation = viewModel.closes.first().operations.single()
+
+        assertEquals(DetailOperation.MOVE_LIST, operation.operation)
+        assertEquals(false, operation.outcome.isCompleted)
+        gate.complete(AppError.Network)
+        assertTrue(operation.outcome.await().isFailure)
+        assertEquals(1, repository.calls.count { it is TaskCall.Move })
+    }
+
+    /** 期限も、送っている途中で閉じたら一覧が結果を見る。終わった後は何も渡さない */
+    @Test
+    fun backWhileSavingDue_handsOverOperation() = runTest {
+        val viewModel = viewModel()
+        val gate = CompletableDeferred<AppError?>()
+        repository.editGate = gate
+        viewModel.onDueSelected(today.plus(DatePeriod(days = 1)))
+
+        viewModel.onBack()
+
+        assertEquals(DetailOperation.DUE, viewModel.closes.first().operations.single().operation)
+    }
+
+    @Test
+    fun backAfterDueSaved_handsOverNoOperation() = runTest {
+        val viewModel = viewModel()
+        viewModel.onDueSelected(today.plus(DatePeriod(days = 1)))
+
+        viewModel.onBack()
+
+        assertEquals(emptyList<SavingOperation>(), viewModel.closes.first().operations)
+    }
+
+    /** 「未完了に戻す」を送っている途中で閉じたときも、一覧が結果を見る */
+    @Test
+    fun backWhileReopening_handsOverOperation() = runTest {
+        val completed = cleaning.copy(status = TaskStatus.COMPLETED)
+        repository.snapshot.value = testSnapshot(completed, fan)
+        val viewModel = viewModel()
+        repository.editGate = CompletableDeferred()
+        viewModel.onToggleCompletion()
+
+        viewModel.onBack()
+
+        assertEquals(DetailOperation.REOPEN, viewModel.closes.first().operations.single().operation)
+    }
+
+    /** 背面で保存した後の「やめる」で、元の文字に戻す保存が失敗したら、閉じるときに一覧へ渡す */
+    @Test
+    fun revertFailureAfterBackground_isHandedOverOnClose() = runTest {
+        val viewModel = viewModel()
+        viewModel.onStartEdit(TextField.TITLE)
+        viewModel.onTextChange("年末の大掃除")
+        viewModel.onBackground()
+        repository.failure = AppError.Network
+
+        viewModel.onCancel()
+        viewModel.onBack()
+
+        val operation = viewModel.closes.first().operations.single()
+        assertEquals(DetailOperation.REVERT, operation.operation)
+        assertTrue(operation.outcome.await().isFailure)
+    }
+
+    /** ごみ箱。確認なしで閉じ、タイトルと、削除する前に数えたサブタスクの数を渡す。書きかけは渡さない */
+    @Test
+    fun delete_closesWithTitleAndSubtaskCount() = runTest {
+        val viewModel = viewModel()
+        viewModel.onStartEdit(TextField.NOTES)
+        viewModel.onTextChange("書きかけ")
+
+        viewModel.onDelete()
+
+        assertEquals(DetailResult(delete = DeletedTask("大掃除", 1)), viewModel.closes.first())
+        assertEquals(emptyList<TaskCall>(), repository.calls)
+    }
+
+    /** サブタスクの数は、詳細の「サブタスク（N件）」と同じ数え方。孫は数えない */
+    @Test
+    fun delete_countsSubtasksLikeTheDetail() = runTest {
+        val grandchild = testTask("grand", title = "網戸").copy(parentId = fan.id)
+        repository.snapshot.value = testSnapshot(cleaning, fan, grandchild)
+        val viewModel = viewModel()
+
+        assertEquals(1, viewModel.content().subtasks.size)
+        viewModel.onDelete()
+
+        assertEquals(1, viewModel.closes.first().delete?.subtaskCount)
+    }
+
+    /** タスクが見つからないときは、削除もリストの移動もできない */
+    @Test
+    fun notFound_cannotDeleteOrMove() = runTest {
+        useTwoLists()
+        val viewModel = viewModel()
+        repository.snapshot.value = testSnapshot(fan, lists = listOf(TEST_LIST, garden))
+
+        viewModel.onDelete()
+        viewModel.onMoveToList(garden.id)
+
+        assertEquals(emptyList<TaskCall>(), repository.calls)
+        assertEquals(TaskDetailUiState.NotFound, viewModel.uiState.value)
+    }
+
+    /**
+     * タイトルの保存が終わる前にメモへ移り、またタイトルをタップした後で、最初の保存が失敗した。
+     * 何も変えずに離れても、入力した文字は消えず、その欄に理由を出す
+     */
+    @Test
+    fun firstSaveFailsAfterReopeningField_keepsTextAndShowsReason() = runTest {
+        val viewModel = viewModel()
+        val gate = CompletableDeferred<AppError?>()
+        repository.editGate = gate
+        viewModel.onStartEdit(TextField.TITLE)
+        viewModel.onTextChange("年末の大掃除")
+        viewModel.onStartEdit(TextField.NOTES)
+        viewModel.onStartEdit(TextField.TITLE)
+
+        gate.complete(AppError.Network)
+
+        val editing = viewModel.content().editing
+        assertEquals(TextField.TITLE, editing?.field)
+        assertEquals("年末の大掃除", editing?.text)
+        assertEquals(FieldStatus.Failed(AppError.Network), editing?.status)
+        // 何も変えずに離れると、入力した文字は消えず、もう一度保存する
+        repository.editGate = null
+        viewModel.onCommit()
+        assertEquals(TaskCall.Edit(cleaning.id, TaskEdit.Title("年末の大掃除")), repository.calls.last())
+    }
+
+    /** 失敗の後に同じ欄を保存できたら、閉じるときに「保存できた文字」として渡し、古い通知を出させない */
+    @Test
+    fun saveAfterFailure_isHandedOverAsSaved() = runTest {
+        val viewModel = viewModel()
+        repository.failure = AppError.Network
+        viewModel.onStartEdit(TextField.TITLE)
+        viewModel.onTextChange("年末の大掃除")
+        viewModel.onCommit()
+        repository.failure = null
+        viewModel.onCommit()
+
+        viewModel.onBack()
+
+        val result = viewModel.closes.first()
+        assertEquals(listOf(TaskEdit.Title("年末の大掃除")), result.savedEdits)
+        assertEquals(emptyList<TaskEdit>(), result.pendingEdits)
     }
 }
