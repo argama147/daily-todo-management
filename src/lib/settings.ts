@@ -52,13 +52,18 @@ const DEFAULT_SETTINGS: AppSettings = {
 // 旧バージョンでは同名の Cookie に保存していたため、初回読み込み時に移行する。
 const SETTINGS_STORAGE_KEY = "todo-app-settings";
 
-export function getSettings(): AppSettings {
+/**
+ * 保存済みの設定を読む。
+ * 既定では、旧 Cookie が残っていれば localStorage へ移す（書き込みを伴う）。
+ * 描画中に呼ぶときは `{ migrateLegacy: false }` を渡し、読むだけにする（移行は TaskList の effect で行う）。
+ */
+export function getSettings({ migrateLegacy = true }: { migrateLegacy?: boolean } = {}): AppSettings {
   if (typeof window === "undefined") {
     return DEFAULT_SETTINGS;
   }
 
   try {
-    const stored = readStoredSettings();
+    const stored = readStoredSettings(migrateLegacy);
     if (stored) {
       const parsed = JSON.parse(stored);
       // visibleLists を深くマージすることで、新しいキーがデフォルト値で自動的に補完される
@@ -145,8 +150,9 @@ export function updateCategoriesFromTasks(tasks: { listTitle: string }[]): void 
 /**
  * 設定の生文字列を取得する。localStorage を正とし、
  * localStorage が空で旧 Cookie が残っている場合のみ、一度だけ localStorage へ移行する。
+ * migrate が false のときは旧 Cookie の値を返すだけで、書き込みも削除もしない。
  */
-function readStoredSettings(): string | null {
+function readStoredSettings(migrate: boolean): string | null {
   let value: string | null = null;
   try {
     value = localStorage.getItem(SETTINGS_STORAGE_KEY);
@@ -159,6 +165,9 @@ function readStoredSettings(): string | null {
 
   // 旧バージョンの Cookie から移行（生 JSON 文字列として保存されている）
   const legacy = getLegacyCookie(SETTINGS_STORAGE_KEY);
+  if (legacy !== null && !migrate) {
+    return legacy;
+  }
   if (legacy !== null) {
     try {
       localStorage.setItem(SETTINGS_STORAGE_KEY, legacy);
