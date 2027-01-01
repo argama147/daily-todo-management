@@ -2,7 +2,7 @@
 
 モバイル版（Android、KMP）が使う BFF です。Cloudflare Workers の上で Hono（R3）を動かし、Google の refresh\_token とアプリ用セッションは D1（R4）に置きます。**契約の正は [api/openapi.yaml](../api/openapi.yaml)** で（D13）、決めた経緯は [mobile/docs/api-contract.md](../mobile/docs/api-contract.md) にあります。
 
-デプロイはまだしません（R5）。/api/v1 の9本は中身がそろいました。A1 と T1〜T6 は、本物の Google ではまだ確かめていません（H1 の後）。
+デプロイはまだしません（R5）。/api/v1 の9本は中身がそろいました。T1 の一覧の読み方は、2027-01-01 に手元で本物の Google を読んで確かめました（[結果](#本物の-google-で確かめた結果2027-01-01)）。A1 と T2〜T6 は、本物の Google ではまだ確かめていません（アプリのサインイン画面ができてから）。
 
 | ルート | 状態 |
 | --- | --- |
@@ -193,9 +193,28 @@ access\_token を取り直すと1〜2回増えます。Google の側には、中
 | Workers の CPU 時間（待ち時間は数えない） | 無料 10ミリ秒、有料は既定で30秒 | 手元の目安で、リスト21個・約1,000件のとき最初の1回が約6ミリ秒、リスト100個・1,000件で約10ミリ秒。Workers での実測はデプロイ後 |
 | Google Tasks API | 1日 50,000回（batch の数え方は文書にない。Gmail・Calendar は中の要求を1つずつ数える） | リスト10個なら1回の更新で21回。1日に約2,300回の更新ぶん |
 
-無料枠でも、リスト100個で5回、リスト100個すべてに未完了が1,000件ずつあっても23回で収まります。**次に当たりそうな上限は CPU 時間です**。近づいたかどうかは、エラーのログの `calls` と、Cloudflare の画面の CPU 時間で分かります。無料枠のまま進めることは 2026-12-31 に決まりました。本物の Google での確かめ（回数制限、時間、使用回数の数え方）は H1 の後、H2 のデプロイの後に CPU 時間を見ます。
+無料枠でも、リスト100個で5回、リスト100個すべてに未完了が1,000件ずつあっても23回で収まります。**次に当たりそうな上限は CPU 時間です**。近づいたかどうかは、エラーのログの `calls` と、Cloudflare の画面の CPU 時間で分かります。無料枠のまま進めることは 2026-12-31 に決まりました。CPU 時間は、H2 のデプロイの後に見ます。
 
 出典: [Workers の上限](https://developers.cloudflare.com/workers/platform/limits/)、[API ごとの batch が残っていること](https://developers.googleblog.com/en/discontinuing-support-for-json-rpc-and-global-http-batch-endpoints/)、[Gmail の batch](https://developers.google.com/workspace/gmail/api/guides/batch)、[Workers の料金](https://developers.cloudflare.com/workers/platform/pricing/)、[Tasks API の上限](https://developers.google.com/workspace/tasks/limits)、[tasks.list](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/list)
+
+### 本物の Google で確かめた結果（2027-01-01）
+
+アーガマさんが手元の PC で、#241 の T1 のコードを本物の Google につないで確かめました。読むだけの許可（`tasks.readonly`）を使い、Workers ではなく Node で動かしています。リストは21個で、1回読んだ後に、12秒おきに続けて5回読みました。
+
+| 確かめたこと | 結果 |
+| --- | --- |
+| 応答 | 6回とも 200。回数制限（429）には当たらなかった |
+| かかった時間 | 1.0〜1.1秒 |
+| 外への呼び出し | 毎回2回（中の読み取りは43回） |
+| 中身 | 1つずつ読んだ結果と同じ |
+
+まだ確かめていないこと:
+
+| 項目 | いつ確かめるか |
+| --- | --- |
+| Cloudflare 上の CPU 時間（無料枠は10ミリ秒） | H2 のデプロイの後 |
+| デプロイした BFF を通した動き | H2 のデプロイの後 |
+| Google の1日の回数が、まとめたときにいくつと数えられるか | Google Cloud の使用回数の画面で見る。今は、中の要求を1つずつ数えるとみておく |
 
 ## 追加と変更（T3・T4）
 
@@ -359,5 +378,5 @@ openapi.yaml を変えたのに型を作り直し忘れると「生成した型�
 
 ## まだしないこと
 
-- 本物の Google でのサインイン・一覧・追加・変更・移動・削除の確認: H1 の Web クライアントができてから。移動で ID が変わらないか、サブタスクのある親を移動・削除したときの動き、直前のタスクが消えていたときに返るのが 404 か 400 かも見る。`completedMin` を渡した呼び出しに未完了も混ざるかも見る（どちらでも結果は同じ。混ざるなら、リストごとの2回を1回に減らせる）。変更で null を送った項目が消えるか、消えたリスト・タスクで返るのが 404 か 400 か、親を完了にしたときのサブタスクの動きも見る。アプリの側では、`setPrompt(Prompt.CONSENT)` で許可画面が出直すか（Google の説明が2か所で食い違っている）
+- 本物の Google でのサインイン・追加・変更・移動・削除の確認: アプリのサインイン画面ができてから。一覧の読み方は 2027-01-01 に確かめた。移動で ID が変わらないか、サブタスクのある親を移動・削除したときの動き、直前のタスクが消えていたときに返るのが 404 か 400 かも見る。`completedMin` を渡した呼び出しに未完了も混ざるかも見る（どちらでも結果は同じ。混ざるなら、リストごとの2回を1回に減らせる）。変更で null を送った項目が消えるか、消えたリスト・タスクで返るのが 404 か 400 か、親を完了にしたときのサブタスクの動きも見る。アプリの側では、`setPrompt(Prompt.CONSENT)` で許可画面が出直すか（Google の説明が2か所で食い違っている）
 - デプロイ、Cloudflare のアカウントと D1 の作成: H2 と実装フェーズ。アドレスは `today-todo-api.argama147.com`（2026-12-23 に決定、まだつないでいない）
