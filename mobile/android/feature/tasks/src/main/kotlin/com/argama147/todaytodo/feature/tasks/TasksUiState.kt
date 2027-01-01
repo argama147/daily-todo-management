@@ -124,9 +124,15 @@ sealed interface TasksMessage {
         val reason: AppError,
     ) : TasksMessage
 
+    /**
+     * 詳細から削除した。「元に戻す」は [com.argama147.todo.shared.data.TaskSnapshot.undoableDeletes] にある間だけ出す。
+     * 5秒を数えるのは TaskRepository で、ここでは数えない。[subtaskCount] は削除する前に数えたサブタスクの数
+     */
+    data class Deleted(val taskId: TaskId, val title: String, val subtaskCount: Int) : TasksMessage
+
     /** 操作が失敗し、一覧は元に戻った */
     data class OperationFailed(val operation: TaskAction, val reason: AppError) : TasksMessage
 }
 
 /** 一覧画面でタスクにできる操作 */
-enum class TaskAction { COMPLETE, REOPEN, REORDER }
+enum class TaskAction { COMPLETE, REOPEN, REORDER, DELETE, MOVE_LIST, CHANGE_DUE, REVERT }

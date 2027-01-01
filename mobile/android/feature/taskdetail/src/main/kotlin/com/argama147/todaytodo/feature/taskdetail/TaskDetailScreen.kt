@@ -2,6 +2,7 @@ package com.argama147.todaytodo.feature.taskdetail
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -45,6 +47,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -56,6 +64,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import com.argama147.todo.shared.model.AppError
+import com.argama147.todo.shared.model.TaskList
+import com.argama147.todo.shared.model.TaskListId
 import com.argama147.todo.shared.model.TaskStatus
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
@@ -79,6 +89,14 @@ internal fun TaskDetailScreen(
         topBar = {
             TopAppBar(
                 title = {},
+                actions = {
+                    // タスクが見つからないときは出さない。移している間は押せない
+                    if (state is TaskDetailUiState.Content) {
+                        IconButton(onClick = actions.delete, enabled = state.listMove != FieldStatus.Saving) {
+                            Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.detail_delete))
+                        }
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = actions.back) {
                         Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.detail_back))
@@ -128,12 +146,7 @@ private fun DetailContent(state: TaskDetailUiState.Content, actions: TaskDetailA
     ) {
         TitleSection(state, actions)
         DueSection(state, actions, datePickerOpen)
-        LabeledSection(R.string.detail_list_label) {
-            Text(
-                state.listTitle.ifBlank { stringResource(R.string.detail_untitled_list) },
-                style = MaterialTheme.typography.bodyLarge,
-            )
-        }
+        ListSection(state, actions)
         NotesSection(state, actions)
         RelatedSection(state)
         Text(
@@ -350,5 +363,103 @@ private fun LabeledSection(@StringRes label: Int, content: @Composable () -> Uni
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         content()
+    }
+}
+
+/** リストの欄。タップすると、すべてのリストから移す先を選ぶシートを出す（U2） */
+@Composable
+private fun ListSection(state: TaskDetailUiState.Content, actions: TaskDetailActions) {
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val listName = state.listTitle.ifBlank { stringResource(R.string.detail_untitled_list) }
+    val moving = state.listMove == FieldStatus.Saving
+    val changeDescription = stringResource(R.string.detail_list_change, listName)
+    LabeledSection(R.string.detail_list_label) {
+        Text(
+            text = listName,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !moving, onClickLabel = stringResource(R.string.detail_list_sheet_title)) {
+                    // 入力中の文字を先に保存し、キーボードを閉じてからシートを出す
+                    actions.commit()
+                    focusManager.clearFocus()
+                    sheetOpen = true
+                }
+                .semantics { contentDescription = changeDescription },
+        )
+        if (moving) {
+            Text(
+                stringResource(R.string.detail_list_moving),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (state.listMove is FieldStatus.Failed) {
+            Text(
+                stringResource(R.string.detail_list_move_failed, adviceText(state.listMove.reason)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+    if (sheetOpen) {
+        ListSheet(state, onSelect = {
+            sheetOpen = false
+            actions.moveToList(it)
+        }, onDismiss = { sheetOpen = false })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ListSheet(state: TaskDetailUiState.Content, onSelect: (TaskListId) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.padding(bottom = 24.dp)) {
+            Text(
+                stringResource(R.string.detail_list_sheet_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            val note = when {
+                state.parent != null ->
+                    stringResource(R.string.detail_list_sheet_subtask, state.parent.title)
+
+                state.subtasks.isNotEmpty() -> stringResource(R.string.detail_list_sheet_with_subtasks)
+
+                else -> null
+            }
+            if (note != null) {
+                Text(
+                    note,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                )
+            }
+            state.lists.forEach { list ->
+                ListChoice(list, current = list.id == state.task.listId, onSelect = { onSelect(list.id) })
+            }
+        }
+    }
+}
+
+/** シートの1行。いまのリストには印を付ける。読み上げでは、いまのリストかどうかも伝える */
+@Composable
+private fun ListChoice(list: TaskList, current: Boolean, onSelect: () -> Unit) {
+    val name = list.title.ifBlank { stringResource(R.string.detail_untitled_list) }
+    val description = if (current) stringResource(R.string.detail_list_sheet_current, name) else name
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = current, role = Role.RadioButton, onClick = onSelect)
+            .clearAndSetSemantics { contentDescription = description; selected = current; role = Role.RadioButton }
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+    ) {
+        Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        if (current) {
+            Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        }
     }
 }

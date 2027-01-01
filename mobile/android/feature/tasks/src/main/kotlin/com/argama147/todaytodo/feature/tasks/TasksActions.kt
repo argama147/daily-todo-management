@@ -20,6 +20,8 @@ internal data class TasksActions(
     /** 完了にした通知の「元に戻す」。未完了に戻し、戻した通知は出さない */
     val undoCompleted: (TaskId) -> Unit = {},
     /** 同じ親の中で、previousId の直後に置く。null なら先頭 */
+    /** 削除の通知の「元に戻す」 */
+    val undoDeleted: (TaskId) -> Unit = {},
     val moveTask: (TaskId, previousId: TaskId?) -> Unit = { _, _ -> },
     val messageShown: () -> Unit = {},
     /** カードのタップで、詳細を開く */

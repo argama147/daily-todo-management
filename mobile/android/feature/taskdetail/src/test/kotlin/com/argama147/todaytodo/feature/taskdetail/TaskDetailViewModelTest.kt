@@ -367,7 +367,8 @@ class TaskDetailViewModelTest {
 
         viewModel.onBack()
 
-        assertEquals(DetailResult(), viewModel.closes.first())
+        // 保存できた文字は、一覧が古い失敗の通知を出さないために渡す。もう一度は送らない
+        assertEquals(DetailResult(savedEdits = listOf(TaskEdit.Title("年末の大掃除"))), viewModel.closes.first())
         assertEquals(1, repository.calls.count { it is TaskCall.Edit })
     }
 

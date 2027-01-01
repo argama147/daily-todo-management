@@ -21,6 +21,7 @@ fun testTask(
     listId: TaskListId = TEST_LIST.id,
     due: LocalDate? = null,
     position: String = id,
+    parentId: String? = null,
 ): Task = Task(
     id = TaskId(id),
     listId = listId,
@@ -29,7 +30,7 @@ fun testTask(
     status = TaskStatus.NEEDS_ACTION,
     due = due,
     completedAt = null,
-    parentId = null,
+    parentId = parentId?.let(::TaskId),
     position = position,
     updatedAt = TEST_NOW,
 )

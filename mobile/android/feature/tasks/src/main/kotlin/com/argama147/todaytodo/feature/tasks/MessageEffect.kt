@@ -24,7 +24,7 @@ internal fun MessageEffect(message: TasksMessage?, snackbarHostState: SnackbarHo
     val text = textOf(message)
     val actionLabel = when (message) {
         TasksMessage.RefreshFailed -> stringResource(R.string.tasks_retry)
-        is TasksMessage.Completed -> stringResource(R.string.tasks_undo)
+        is TasksMessage.Completed, is TasksMessage.Deleted -> stringResource(R.string.tasks_undo)
         is TasksMessage.EditFailed -> stringResource(R.string.tasks_back_to_input)
         is TasksMessage.Reopened, is TasksMessage.OperationFailed -> null
     }
@@ -36,7 +36,10 @@ internal fun MessageEffect(message: TasksMessage?, snackbarHostState: SnackbarHo
     ) ?: UNDO_MILLIS
     val currentActions by rememberUpdatedState(actions)
     LaunchedEffect(message) {
-        val result = if (message is TasksMessage.Completed || message is TasksMessage.Reopened) {
+        val result = if (message is TasksMessage.Deleted) {
+            // 5秒を数えるのは TaskRepository。「元に戻す」が使える間だけ出し、使えなくなったら ViewModel が消す
+            snackbarHostState.showSnackbar(text, actionLabel, duration = SnackbarDuration.Indefinite)
+        } else if (message is TasksMessage.Completed || message is TasksMessage.Reopened) {
             withTimeoutOrNull(undoMillis) {
                 snackbarHostState.showSnackbar(text, actionLabel, duration = SnackbarDuration.Indefinite)
             }
@@ -46,6 +49,7 @@ internal fun MessageEffect(message: TasksMessage?, snackbarHostState: SnackbarHo
         when {
             result != SnackbarResult.ActionPerformed -> currentActions.messageShown()
             message is TasksMessage.Completed -> currentActions.undoCompleted(message.taskId)
+            message is TasksMessage.Deleted -> currentActions.undoDeleted(message.taskId)
             message is TasksMessage.EditFailed -> currentActions.reopenDetail(message.taskId, message.edits)
             else -> currentActions.refresh()
         }
@@ -76,6 +80,16 @@ private fun textOf(message: TasksMessage): String = when (message) {
         stringResource(R.string.tasks_message_reopened, titleForMessage(message.title))
     }
 
+    is TasksMessage.Deleted -> if (message.subtaskCount > 0) {
+        stringResource(
+            R.string.tasks_message_deleted_with_subtasks,
+            titleForMessage(message.title),
+            message.subtaskCount,
+        )
+    } else {
+        stringResource(R.string.tasks_message_deleted, titleForMessage(message.title))
+    }
+
     is TasksMessage.EditFailed -> stringResource(
         R.string.tasks_failed_with_reason,
         stringResource(R.string.tasks_edit_failed, titleForMessage(message.title)),
@@ -95,6 +109,10 @@ private val TaskAction.failedRes: Int
         TaskAction.COMPLETE -> R.string.tasks_complete_failed
         TaskAction.REOPEN -> R.string.tasks_reopen_failed
         TaskAction.REORDER -> R.string.tasks_reorder_failed
+        TaskAction.DELETE -> R.string.tasks_delete_failed
+        TaskAction.MOVE_LIST -> R.string.tasks_move_list_failed
+        TaskAction.CHANGE_DUE -> R.string.tasks_due_failed
+        TaskAction.REVERT -> R.string.tasks_revert_failed
     }
 
 /** 失敗の理由ごとの、次にすること */

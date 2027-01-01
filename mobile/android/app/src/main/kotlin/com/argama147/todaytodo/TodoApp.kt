@@ -10,11 +10,13 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.argama147.todaytodo.feature.taskdetail.DetailDraft
+import com.argama147.todaytodo.feature.taskdetail.DetailOperation
 import com.argama147.todaytodo.feature.taskdetail.DetailResult
 import com.argama147.todaytodo.feature.taskdetail.TaskDetailRoute
 import com.argama147.todaytodo.feature.taskdetail.TextField
 import com.argama147.todaytodo.feature.tasks.TasksCommand
 import com.argama147.todaytodo.feature.tasks.TasksRoute
+import com.argama147.todaytodo.feature.tasks.WatchedOperation
 import com.argama147.todo.shared.model.TaskEdit
 import com.argama147.todo.shared.model.TaskId
 import kotlinx.coroutines.channels.Channel
@@ -69,9 +71,20 @@ internal fun TodoApp() {
 
 /** 詳細の閉じ方を、一覧への頼みごとにする。書きかけの文字を先に送り、完了は後 */
 private fun Channel<TasksCommand>.sendAll(taskId: TaskId, result: DetailResult) {
+    result.delete?.let { trySend(TasksCommand.Delete(taskId, it.title, it.subtaskCount)) }
+    // 先に、保存できた文字を伝える。そのあとに始めた保存の失敗だけを、一覧が伝える
+    result.savedEdits.forEach { trySend(TasksCommand.EditSaved(taskId, it)) }
     result.pendingEdits.forEach { trySend(TasksCommand.SaveEdit(taskId, it)) }
     result.savingEdits.forEach { trySend(TasksCommand.WatchEdit(taskId, it.edit, it.outcome)) }
+    result.operations.forEach { trySend(TasksCommand.WatchOperation(taskId, it.operation.toWatched(), it.outcome)) }
     if (result.completed) trySend(TasksCommand.Complete(taskId))
+}
+
+private fun DetailOperation.toWatched(): WatchedOperation = when (this) {
+    DetailOperation.MOVE_LIST -> WatchedOperation.MOVE_LIST
+    DetailOperation.DUE -> WatchedOperation.DUE
+    DetailOperation.REOPEN -> WatchedOperation.REOPEN
+    DetailOperation.REVERT -> WatchedOperation.REVERT
 }
 
 /** 保存できなかった文字を、詳細の入力欄に入れ直すための書きかけにする */
