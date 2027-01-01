@@ -14,6 +14,10 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,9 +54,19 @@ class TaskDetailViewModel @AssistedInject constructor(
     private val taskId = TaskId(taskId)
     private val date = MutableStateFlow(dateSource.current())
     private val editing = MutableStateFlow(initialDraft?.let(::startFromDraft))
+
+    /** 保存に失敗して、別の欄へ移った後も残している欄（S1）。入力した文字と理由を出したままにする */
+    private val retained = MutableStateFlow<List<TextEdit>>(emptyList())
+    private val edits = combine(editing, retained, ::Edits)
     private val dueStatus = MutableStateFlow<FieldStatus>(FieldStatus.Idle)
     private val completionStatus = MutableStateFlow<FieldStatus>(FieldStatus.Idle)
     private val closeEvents = Channel<DetailResult>(Channel.BUFFERED)
+
+    /** 送っている最中の文字の保存。閉じた後も続けたいので、閉じるときに一覧へ渡す */
+    private val saving = mutableListOf<SavingEdit>()
+
+    /** 文字の保存を走らせる場所。viewModelScope と同じ実行場所で、ViewModel が閉じても止まらない */
+    private val sendingScope = CoroutineScope(SupervisorJob() + viewModelScope.coroutineContext.minusKey(Job))
 
     /** 閉じる操作。一覧へ渡して、画面を閉じる */
     val closes: Flow<DetailResult> = closeEvents.receiveAsFlow()
@@ -60,7 +74,7 @@ class TaskDetailViewModel @AssistedInject constructor(
     val uiState: StateFlow<TaskDetailUiState> = combine(
         repository.snapshot,
         date,
-        editing,
+        edits,
         dueStatus,
         completionStatus,
         ::toUiState,
@@ -76,6 +90,15 @@ class TaskDetailViewModel @AssistedInject constructor(
         val current = editing.value
         if (current?.field == field) return
         current?.let { leave(it, keepOpen = false) }
+        // 保存がすぐ失敗していたら、入力した文字と理由を、その欄に残して移る
+        editing.value?.takeIf { it.status is FieldStatus.Failed }?.let(::retain)
+        // 失敗して残した欄は、その文字から直す
+        val parked = retained.value.firstOrNull { it.field == field }
+        if (parked != null) {
+            retained.update { list -> list.filter { it.field != field } }
+            editing.value = parked
+            return
+        }
         val task = currentTask() ?: return
         val text = task.valueOf(field)
         editing.value = TextEdit(field, text, original = text)
@@ -112,6 +135,17 @@ class TaskDetailViewModel @AssistedInject constructor(
     fun onCancel() {
         val edit = editing.value ?: return
         editing.value = null
+        discard(edit)
+    }
+
+    /** 失敗して残した欄の「やめる」。元の文字に戻す */
+    fun onCancelRetained(field: TextField) {
+        val edit = retained.value.firstOrNull { it.field == field } ?: return
+        retained.update { list -> list.filter { it.field != field } }
+        discard(edit)
+    }
+
+    private fun discard(edit: TextEdit) {
         // 背面に回ったときに保存していたら、元の文字で上書きして戻す
         val saved = edit.saved
         if (saved != null && saved != edit.original) {
@@ -133,23 +167,31 @@ class TaskDetailViewModel @AssistedInject constructor(
         if (task.status == TaskStatus.COMPLETED) {
             if (completionStatus.value != FieldStatus.Saving) save(completionStatus, TaskEdit.Completion(false))
         } else {
-            close(DetailResult(pendingEdit = pendingEdit(), completed = true))
+            close(completed = true)
         }
     }
 
-    /** 「戻る」。保存を待たずに戻り、書きかけの文字は一覧が送る */
-    fun onBack() = close(DetailResult(pendingEdit = pendingEdit()))
+    /** 「戻る」。保存を待たずに戻り、書きかけの文字と、送っている最中の保存の結果は一覧が受け持つ */
+    fun onBack() = close(completed = false)
 
-    private fun close(result: DetailResult) {
+    private fun close(completed: Boolean) {
+        val result = DetailResult(
+            pendingEdits = pendingEdits(),
+            completed = completed,
+            savingEdits = saving.filter { it.outcome.isActive },
+        )
         editing.value = null
+        retained.value = emptyList()
         closeEvents.trySend(result)
     }
 
-    /** 戻るときに持ち帰る、保存していない文字。変わっていないか、保存中か、空のタイトルなら null */
-    private fun pendingEdit(): TaskEdit? {
-        val edit = editing.value ?: return null
-        if (edit.status == FieldStatus.Saving) return null
-        return changeOf(edit)
+    /**
+     * 戻るときに持ち帰る、保存していない文字。入力中の欄と、失敗して残した欄の両方。
+     * 変わっていないか、保存中か、空のタイトルは含めない（保存中のものは [saving] で渡す）
+     */
+    private fun pendingEdits(): List<TaskEdit> {
+        val active = editing.value?.takeIf { it.status != FieldStatus.Saving }
+        return (listOfNotNull(active) + retained.value).mapNotNull(::changeOf)
     }
 
     private fun leave(edit: TextEdit, keepOpen: Boolean) {
@@ -178,12 +220,14 @@ class TaskDetailViewModel @AssistedInject constructor(
 
     private fun saveText(edit: TextEdit, change: TaskEdit, keepOpen: Boolean) {
         editing.update { it?.copy(status = FieldStatus.Saving) }
+        val sending = startSending(change)
         viewModelScope.launch {
-            val result = repository.editTask(taskId, change)
+            val result = sending.outcome.await()
+            saving.remove(sending)
             editing.update { current ->
                 when {
                     // 保存している間に、別の欄へ移ったか、やめた
-                    current?.field != edit.field -> current
+                    current?.field != edit.field || current.status != FieldStatus.Saving -> current
 
                     result.isFailure -> current.copy(status = FieldStatus.Failed(reasonOf(result)))
 
@@ -192,7 +236,24 @@ class TaskDetailViewModel @AssistedInject constructor(
                     else -> null
                 }
             }
+            // 別の欄へ移った後に失敗したら、入力した文字と理由を、その欄に残す
+            if (result.isFailure && editing.value?.field != edit.field) {
+                retain(edit.copy(status = FieldStatus.Failed(reasonOf(result))))
+            }
         }
+    }
+
+    private fun retain(edit: TextEdit) {
+        retained.update { list -> list.filter { it.field != edit.field } + edit }
+    }
+
+    /**
+     * 文字の保存を始める。詳細を閉じて ViewModel がなくなっても止まらないように、このスコープからは切り離す。
+     * 閉じた後の結果は、[DetailResult.savingEdits] で渡した一覧が見る
+     */
+    private fun startSending(change: TaskEdit): SavingEdit {
+        val outcome = sendingScope.async { repository.editTask(taskId, change) }
+        return SavingEdit(change, outcome).also { saving += it }
     }
 
     private fun save(status: MutableStateFlow<FieldStatus>, change: TaskEdit) {
@@ -213,7 +274,7 @@ class TaskDetailViewModel @AssistedInject constructor(
     private fun toUiState(
         snapshot: TaskSnapshot?,
         date: DetailDate,
-        editing: TextEdit?,
+        edits: Edits,
         due: FieldStatus,
         completion: FieldStatus,
     ): TaskDetailUiState {
@@ -228,7 +289,8 @@ class TaskDetailViewModel @AssistedInject constructor(
             completedAt = task.completedAt?.toLocalDateTime(date.timeZone),
             parent = task.parentId?.let { id -> snapshot.tasks.firstOrNull { it.id == id }?.toRelated() },
             subtasks = snapshot.tasks.filter { it.parentId == task.id }.sortedBy { it.position }.map { it.toRelated() },
-            editing = editing,
+            editing = edits.active,
+            retained = edits.retained,
             due = due,
             completion = completion,
         )
@@ -238,6 +300,9 @@ class TaskDetailViewModel @AssistedInject constructor(
         val STOP_TIMEOUT = 5.seconds
     }
 }
+
+/** 入力中の欄と、失敗して残している欄 */
+private data class Edits(val active: TextEdit?, val retained: List<TextEdit>)
 
 private fun Task.toRelated() = RelatedTask(title, due, completed = status == TaskStatus.COMPLETED)
 

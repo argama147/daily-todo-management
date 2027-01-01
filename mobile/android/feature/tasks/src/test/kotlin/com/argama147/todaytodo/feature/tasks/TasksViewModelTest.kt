@@ -9,6 +9,7 @@ import com.argama147.todaytodo.core.testing.TaskCall
 import com.argama147.todaytodo.core.testing.testSnapshot
 import com.argama147.todaytodo.core.testing.testTask
 import com.argama147.todo.shared.model.AppError
+import com.argama147.todo.shared.model.AppException
 import com.argama147.todo.shared.model.AppSettings
 import com.argama147.todo.shared.model.DueCategory
 import com.argama147.todo.shared.model.ListSortOrder
@@ -369,6 +370,33 @@ class TasksViewModelTest {
             TasksMessage.EditFailed(milk.id, "milk", TaskEdit.Notes("2本"), AppError.Network),
             content(viewModel).message,
         )
+    }
+
+    /** 詳細を閉じたときに送っていた保存が失敗したら、送り直さず、入力した文字を持った通知を出す */
+    @Test
+    fun watchedEditFailure_keepsTextInMessageWithoutResending() = runTest {
+        val viewModel = viewModel()
+        val outcome = CompletableDeferred<Result<Task>>()
+
+        viewModel.onEditWatched(milk.id, TaskEdit.Title("牛乳を買う"), outcome)
+        assertNull(content(viewModel).message)
+        outcome.complete(Result.failure(AppException(AppError.Network)))
+
+        assertEquals(
+            TasksMessage.EditFailed(milk.id, "milk", TaskEdit.Title("牛乳を買う"), AppError.Network),
+            content(viewModel).message,
+        )
+        assertEquals(emptyList<TaskCall>(), tasks.calls.filterIsInstance<TaskCall.Edit>())
+    }
+
+    /** 送っていた保存が成功したら、通知は出さない */
+    @Test
+    fun watchedEditSuccess_showsNothing() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onEditWatched(milk.id, TaskEdit.Title("牛乳を買う"), CompletableDeferred(Result.success(milk)))
+
+        assertNull(content(viewModel).message)
     }
 
     /** ほかのタスクを未完了に戻しても、「元に戻す」は残る */

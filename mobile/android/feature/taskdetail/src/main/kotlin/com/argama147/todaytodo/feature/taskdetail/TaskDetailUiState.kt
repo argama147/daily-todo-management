@@ -3,6 +3,7 @@ package com.argama147.todaytodo.feature.taskdetail
 import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.Task
 import com.argama147.todo.shared.model.TaskEdit
+import kotlinx.coroutines.Deferred
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
@@ -26,6 +27,8 @@ sealed interface TaskDetailUiState {
         val subtasks: List<RelatedTask>,
         /** 入力中の欄。一度に1つだけ */
         val editing: TextEdit?,
+        /** 保存に失敗して、入力した文字と理由を出したまま残している欄。タップすると、その文字から直せる */
+        val retained: List<TextEdit> = emptyList(),
         /** 項目ごとの、保存している最中と失敗 */
         val due: FieldStatus = FieldStatus.Idle,
         val completion: FieldStatus = FieldStatus.Idle,
@@ -64,8 +67,13 @@ data class DetailDraft(val field: TextField, val text: String)
 
 /** 詳細を閉じるときに、一覧へ渡すもの */
 data class DetailResult(
-    /** 書きかけのまま戻ったときの、保存する文字 */
-    val pendingEdit: TaskEdit? = null,
+    /** 書きかけのまま戻ったときの、保存する文字。欄ごと */
+    val pendingEdits: List<TaskEdit> = emptyList(),
     /** 丸ボタンで完了にした */
     val completed: Boolean = false,
+    /** 閉じた時点で、まだ保存が終わっていない文字。一覧が結果を見て、失敗したら伝える */
+    val savingEdits: List<SavingEdit> = emptyList(),
 )
+
+/** 保存している途中の文字。[outcome] は保存が終わると出る。送り直さず、結果だけを見る */
+data class SavingEdit(val edit: TaskEdit, val outcome: Deferred<Result<Task>>)

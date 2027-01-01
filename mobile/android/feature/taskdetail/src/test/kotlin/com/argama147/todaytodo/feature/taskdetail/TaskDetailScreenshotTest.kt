@@ -85,6 +85,24 @@ class TaskDetailScreenshotTest {
         ),
     )
 
+    /** 別の欄へ移った後に失敗したタイトルは、入力した文字と理由を出したまま残す。メモを直している */
+    @Test
+    fun retainedTitle() = capture(
+        "taskdetail_retained_title",
+        content(
+            cleaning,
+            editing = TextEdit(TextField.NOTES, "窓と換気扇と床", original = cleaning.notes.orEmpty()),
+            retained = listOf(
+                TextEdit(
+                    TextField.TITLE,
+                    "年末の大掃除",
+                    original = "大掃除",
+                    status = FieldStatus.Failed(AppError.Network),
+                ),
+            ),
+        ),
+    )
+
     @Test
     fun calendar() = capture("taskdetail_calendar", content(cleaning), datePickerOpen = true)
 
@@ -93,6 +111,7 @@ class TaskDetailScreenshotTest {
         parent: RelatedTask? = null,
         subtasks: List<RelatedTask> = emptyList(),
         editing: TextEdit? = null,
+        retained: List<TextEdit> = emptyList(),
         completedAt: LocalDateTime? = null,
     ) = Content(
         task = task,
@@ -104,6 +123,7 @@ class TaskDetailScreenshotTest {
         parent = parent,
         subtasks = subtasks,
         editing = editing,
+        retained = retained,
     )
 
     private fun capture(name: String, state: Content, datePickerOpen: Boolean = false) {

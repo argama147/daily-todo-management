@@ -39,6 +39,7 @@ fun TaskDetailRoute(
             textChange = viewModel::onTextChange,
             commit = viewModel::onCommit,
             cancel = viewModel::onCancel,
+            cancelRetained = viewModel::onCancelRetained,
             selectDue = viewModel::onDueSelected,
         )
     }

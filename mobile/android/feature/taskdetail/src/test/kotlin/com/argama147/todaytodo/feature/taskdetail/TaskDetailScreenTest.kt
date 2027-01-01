@@ -47,18 +47,32 @@ class TaskDetailScreenTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    /** 「保存」を押すと、入力した文字を保存する。入力は先頭の位置に入る */
+    /** 「保存」を押すと、入力した文字を保存する。カーソルは文字の最後にあるので、入力は続きに入る */
     @Test
-    fun saveButton_savesTitle() {
+    fun saveButton_savesTitle_withCursorAtEnd() {
         show()
 
         compose.onNodeWithText("大掃除").performClick()
-        compose.onNodeWithText("大掃除").performTextInput("年末の")
+        compose.onNodeWithText("大掃除").performTextInput("の続き")
         compose.onNodeWithText("保存").performClick()
         compose.waitForIdle()
 
         val edits = repository.calls.filterIsInstance<TaskCall.Edit>()
-        assertEquals(listOf(TaskEdit.Title("年末の大掃除")), edits.map { it.edit })
+        assertEquals(listOf(TaskEdit.Title("大掃除の続き")), edits.map { it.edit })
+    }
+
+    /** 「保存」を押さずに別の欄へ移ると、直していた欄を保存する（S1） */
+    @Test
+    fun movingToOtherField_savesWithoutSaveButton() {
+        show()
+
+        compose.onNodeWithText("大掃除").performClick()
+        compose.onNodeWithText("大掃除").performTextInput("の続き")
+        compose.onNodeWithText("窓と換気扇").performClick()
+        compose.waitForIdle()
+
+        val edits = repository.calls.filterIsInstance<TaskCall.Edit>()
+        assertEquals(listOf(TaskEdit.Title("大掃除の続き")), edits.map { it.edit })
     }
 
     /** 「やめる」では、何も送らずに元の文字に戻る */
@@ -67,7 +81,7 @@ class TaskDetailScreenTest {
         show()
 
         compose.onNodeWithText("大掃除").performClick()
-        compose.onNodeWithText("大掃除").performTextInput("年末の")
+        compose.onNodeWithText("大掃除").performTextInput("の続き")
         compose.onNodeWithText("やめる").performClick()
         compose.waitForIdle()
 
@@ -85,7 +99,7 @@ class TaskDetailScreenTest {
         compose.onNodeWithContentDescription("戻る").performClick()
         compose.waitForIdle()
 
-        assertEquals(listOf(DetailResult(pendingEdit = TaskEdit.Notes("と床窓と換気扇"))), closes)
+        assertEquals(listOf(DetailResult(pendingEdits = listOf(TaskEdit.Notes("窓と換気扇と床")))), closes)
     }
 
     /** 「来週へ」は、日付も出し、押すと次の月曜に保存する */

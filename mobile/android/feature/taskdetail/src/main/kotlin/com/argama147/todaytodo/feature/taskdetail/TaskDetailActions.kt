@@ -11,5 +11,7 @@ internal data class TaskDetailActions(
     /** 欄を離れた。「保存」も同じ */
     val commit: () -> Unit = {},
     val cancel: () -> Unit = {},
+    /** 保存に失敗して残している欄の「やめる」 */
+    val cancelRetained: (TextField) -> Unit = {},
     val selectDue: (LocalDate?) -> Unit = {},
 )

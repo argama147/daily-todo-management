@@ -53,6 +53,7 @@ fun TasksRoute(
         currentCommands.collect { command ->
             when (command) {
                 is TasksCommand.SaveEdit -> viewModel.onEditSubmitted(command.taskId, command.edit)
+                is TasksCommand.WatchEdit -> viewModel.onEditWatched(command.taskId, command.edit, command.outcome)
                 is TasksCommand.Complete -> viewModel.onCompletedChanged(command.taskId, completed = true)
             }
         }

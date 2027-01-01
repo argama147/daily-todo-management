@@ -67,7 +67,8 @@ internal fun TodoApp() {
 
 /** 詳細の閉じ方を、一覧への頼みごとにする。書きかけの文字を先に送り、完了は後 */
 private fun Channel<TasksCommand>.sendAll(taskId: TaskId, result: DetailResult) {
-    result.pendingEdit?.let { trySend(TasksCommand.SaveEdit(taskId, it)) }
+    result.pendingEdits.forEach { trySend(TasksCommand.SaveEdit(taskId, it)) }
+    result.savingEdits.forEach { trySend(TasksCommand.WatchEdit(taskId, it.edit, it.outcome)) }
     if (result.completed) trySend(TasksCommand.Complete(taskId))
 }
 

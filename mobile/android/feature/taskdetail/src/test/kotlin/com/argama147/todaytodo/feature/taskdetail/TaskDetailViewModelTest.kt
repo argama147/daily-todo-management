@@ -9,6 +9,7 @@ import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.TaskEdit
 import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskStatus
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
@@ -232,8 +233,139 @@ class TaskDetailViewModelTest {
         viewModel.onTextChange("年末の大掃除")
         viewModel.onBack()
 
-        assertEquals(DetailResult(pendingEdit = TaskEdit.Title("年末の大掃除")), viewModel.closes.first())
+        assertEquals(DetailResult(pendingEdits = listOf(TaskEdit.Title("年末の大掃除"))), viewModel.closes.first())
         assertEquals(emptyList<TaskCall>(), repository.calls)
+    }
+
+    /** 別の欄へ移った後に前の欄の保存が失敗しても、入力した文字と理由をその欄に残す（S1） */
+    @Test
+    fun saveFailureAfterMovingOn_retainsTextAndReason() = runTest {
+        val viewModel = viewModel()
+        val gate = CompletableDeferred<AppError?>()
+        repository.editGate = gate
+
+        viewModel.onStartEdit(TextField.TITLE)
+        viewModel.onTextChange("年末の大掃除")
+        viewModel.onStartEdit(TextField.NOTES)
+        viewModel.onTextChange("窓だけ")
+        gate.complete(AppError.Network)
+
+        val content = viewModel.content()
+        assertEquals(TextField.NOTES, content.editing?.field)
+        assertEquals("窓だけ", content.editing?.text)
+        val retained = content.retained.single()
+        assertEquals(TextField.TITLE, retained.field)
+        assertEquals("年末の大掃除", retained.text)
+        assertEquals(FieldStatus.Failed(AppError.Network), retained.status)
+    }
+
+    /** 残した欄をタップすると、残した文字から直せる。いま直していた欄は先に保存する */
+    @Test
+    fun startEdit_onRetainedField_resumesFromRetainedText() = runTest {
+        val viewModel = viewModel()
+        repository.failure = AppError.Network
+        viewModel.onStartEdit(TextField.TITLE)
+        viewModel.onTextChange("年末の大掃除")
+        viewModel.onStartEdit(TextField.NOTES)
+        repository.failure = null
+
+        viewModel.onStartEdit(TextField.TITLE)
+
+        val content = viewModel.content()
+        assertEquals(emptyList<TextEdit>(), content.retained)
+        assertEquals("年末の大掃除", content.editing?.text)
+        assertEquals("大掃除", content.editing?.original)
+        viewModel.onCommit()
+        assertEquals("年末の大掃除", viewModel.content().task.title)
+    }
+
+    /** 残した欄の「やめる」で、残した文字を捨てて元の文字に戻す。何も送らない */
+    @Test
+    fun cancelRetained_dropsRetainedText() = runTest {
+        val viewModel = viewModel()
+        repository.failure = AppError.Network
+        viewModel.onStartEdit(TextField.TITLE)
+        viewModel.onTextChange("年末の大掃除")
+        viewModel.onStartEdit(TextField.NOTES)
+        repository.calls.clear()
+
+        viewModel.onCancelRetained(TextField.TITLE)
+
+        assertEquals(emptyList<TextEdit>(), viewModel.content().retained)
+        assertEquals("大掃除", viewModel.content().task.title)
+        assertEquals(emptyList<TaskCall>(), repository.calls)
+    }
+
+    /** 残した欄と入力中の欄は、「戻る」で2つとも一覧へ渡す */
+    @Test
+    fun back_returnsRetainedAndActiveEdits() = runTest {
+        val viewModel = viewModel()
+        repository.failure = AppError.Network
+        viewModel.onStartEdit(TextField.TITLE)
+        viewModel.onTextChange("年末の大掃除")
+        viewModel.onStartEdit(TextField.NOTES)
+        viewModel.onTextChange("窓だけ")
+
+        viewModel.onBack()
+
+        assertEquals(
+            DetailResult(pendingEdits = listOf(TaskEdit.Notes("窓だけ"), TaskEdit.Title("年末の大掃除"))),
+            viewModel.closes.first(),
+        )
+    }
+
+    /** 丸ボタンも、残した欄と入力中の欄の文字を持って一覧に戻る */
+    @Test
+    fun toggleCompletion_returnsRetainedAndActiveEdits() = runTest {
+        val viewModel = viewModel()
+        repository.failure = AppError.Network
+        viewModel.onStartEdit(TextField.TITLE)
+        viewModel.onTextChange("年末の大掃除")
+        viewModel.onStartEdit(TextField.NOTES)
+        viewModel.onTextChange("窓だけ")
+
+        viewModel.onToggleCompletion()
+
+        val result = viewModel.closes.first()
+        assertEquals(listOf(TaskEdit.Notes("窓だけ"), TaskEdit.Title("年末の大掃除")), result.pendingEdits)
+        assertEquals(true, result.completed)
+    }
+
+    /** 保存の途中で「戻る」を押したら、送り直さず、送っている最中の保存を一覧へ渡す。失敗は一覧が伝える */
+    @Test
+    fun backWhileSaving_handsOverSavingEditWithoutResending() = runTest {
+        val viewModel = viewModel()
+        val gate = CompletableDeferred<AppError?>()
+        repository.editGate = gate
+        viewModel.onStartEdit(TextField.TITLE)
+        viewModel.onTextChange("年末の大掃除")
+        viewModel.onCommit()
+
+        viewModel.onBack()
+        val result = viewModel.closes.first()
+
+        assertEquals(emptyList<TaskEdit>(), result.pendingEdits)
+        val saving = result.savingEdits.single()
+        assertEquals(TaskEdit.Title("年末の大掃除"), saving.edit)
+        // まだ終わっていない。終わると、失敗した結果が出る
+        assertEquals(false, saving.outcome.isCompleted)
+        gate.complete(AppError.Network)
+        assertEquals(true, saving.outcome.await().isFailure)
+        assertEquals(1, repository.calls.count { it is TaskCall.Edit })
+    }
+
+    /** 保存が終わってから「戻る」を押したら、渡すものはない。同じ変更を二重に送らない */
+    @Test
+    fun backAfterSaved_handsOverNothing() = runTest {
+        val viewModel = viewModel()
+        viewModel.onStartEdit(TextField.TITLE)
+        viewModel.onTextChange("年末の大掃除")
+        viewModel.onCommit()
+
+        viewModel.onBack()
+
+        assertEquals(DetailResult(), viewModel.closes.first())
+        assertEquals(1, repository.calls.count { it is TaskCall.Edit })
     }
 
     /** 書きかけがなければ、何も持ち帰らない */
@@ -256,7 +388,7 @@ class TaskDetailViewModelTest {
         viewModel.onToggleCompletion()
 
         assertEquals(
-            DetailResult(pendingEdit = TaskEdit.Notes("窓だけ"), completed = true),
+            DetailResult(pendingEdits = listOf(TaskEdit.Notes("窓だけ")), completed = true),
             viewModel.closes.first(),
         )
         assertEquals(emptyList<TaskCall>(), repository.calls)

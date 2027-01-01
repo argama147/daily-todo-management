@@ -35,6 +35,12 @@ class FakeTaskRepository(initial: TaskSnapshot? = null) : TaskRepository {
     /** 入れておくと、complete するまで [refresh] が終わらない。更新している間の状態を確かめるときに使う */
     var refreshGate: CompletableDeferred<Unit>? = null
 
+    /**
+     * 入れておくと、complete するまで [editTask] が終わらない。complete に渡した理由で失敗し、null なら成功する。
+     * 保存している途中の画面を確かめるときに使う
+     */
+    var editGate: CompletableDeferred<AppError?>? = null
+
     private val pendingDeletes = mutableMapOf<TaskId, CompletableDeferred<DeleteOutcome>>()
     private var createdCount = 0
 
@@ -56,8 +62,16 @@ class FakeTaskRepository(initial: TaskSnapshot? = null) : TaskRepository {
             .also { task -> updateSnapshot { it.copy(tasks = listOf(task) + it.tasks) } }
     }
 
-    override suspend fun editTask(taskId: TaskId, edit: TaskEdit): Result<Task> =
-        call(TaskCall.Edit(taskId, edit)) { replace(taskId) { it.edited(edit) } }
+    override suspend fun editTask(taskId: TaskId, edit: TaskEdit): Result<Task> {
+        val gate = editGate ?: return call(TaskCall.Edit(taskId, edit)) { replace(taskId) { it.edited(edit) } }
+        calls += TaskCall.Edit(taskId, edit)
+        val reason = gate.await()
+        return if (reason == null) {
+            Result.success(replace(taskId) { it.edited(edit) })
+        } else {
+            Result.failure(AppException(reason))
+        }
+    }
 
     override suspend fun moveTask(
         taskId: TaskId,

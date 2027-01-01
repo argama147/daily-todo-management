@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -85,7 +87,8 @@ internal fun TaskDetailScreen(
             )
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+        // キーボードが出ている間も、入力欄と「やめる」「保存」が隠れないようにする
+        Box(modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).imePadding().fillMaxSize()) {
             when (state) {
                 TaskDetailUiState.Loading -> CenteredMessage(stringResource(R.string.detail_loading))
                 TaskDetailUiState.NotFound -> NotFound(actions.back)
@@ -147,6 +150,7 @@ private fun TitleSection(state: TaskDetailUiState.Content, actions: TaskDetailAc
     val task = state.task
     val completed = task.status == TaskStatus.COMPLETED
     val edit = state.editing?.takeIf { it.field == TextField.TITLE }
+    val retained = state.retained.firstOrNull { it.field == TextField.TITLE }
     Row(verticalAlignment = Alignment.Top) {
         IconButton(onClick = actions.toggleCompletion) {
             Icon(
@@ -164,6 +168,8 @@ private fun TitleSection(state: TaskDetailUiState.Content, actions: TaskDetailAc
         Column(modifier = Modifier.weight(1f).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (edit != null) {
                 TextEditor(edit, actions, singleLine = false, label = R.string.detail_title_label)
+            } else if (retained != null) {
+                RetainedEdit(retained, actions, MaterialTheme.typography.headlineSmall)
             } else {
                 Text(
                     text = task.title.ifBlank { stringResource(R.string.detail_untitled) },
@@ -250,10 +256,13 @@ private fun DueSection(state: TaskDetailUiState.Content, actions: TaskDetailActi
 @Composable
 private fun NotesSection(state: TaskDetailUiState.Content, actions: TaskDetailActions) {
     val edit = state.editing?.takeIf { it.field == TextField.NOTES }
+    val retained = state.retained.firstOrNull { it.field == TextField.NOTES }
     val notes = state.task.notes.orEmpty()
     LabeledSection(R.string.detail_notes_label) {
         when {
             edit != null -> TextEditor(edit, actions, singleLine = false, label = null, minLines = MEMO_MIN_LINES)
+
+            retained != null -> RetainedEdit(retained, actions, MaterialTheme.typography.bodyLarge)
 
             notes.isBlank() -> Text(
                 stringResource(R.string.detail_notes_add),

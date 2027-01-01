@@ -18,6 +18,7 @@ import com.argama147.todo.shared.model.TaskListId
 import com.argama147.todo.shared.model.TaskStatus
 import com.argama147.todo.shared.model.ViewMode
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -133,11 +134,19 @@ class TasksViewModel @Inject constructor(
      */
     fun onEditSubmitted(taskId: TaskId, edit: TaskEdit) {
         val title = taskRepository.snapshot.value?.tasks?.firstOrNull { it.id == taskId }?.title.orEmpty()
-        viewModelScope.launch {
-            taskRepository.editTask(taskId, edit).onFailure { cause ->
-                val reason = (cause as? AppException)?.error ?: AppError.Unexpected
-                message.value = TasksMessage.EditFailed(taskId, title, edit, reason)
-            }
+        viewModelScope.launch { editFailure(taskId, title, edit, taskRepository.editTask(taskId, edit)) }
+    }
+
+    /** 詳細を閉じたときに送っていた保存の結果を待つ。送り直さず、失敗したときだけ通知で伝える（U1） */
+    fun onEditWatched(taskId: TaskId, edit: TaskEdit, outcome: Deferred<Result<Task>>) {
+        val title = taskRepository.snapshot.value?.tasks?.firstOrNull { it.id == taskId }?.title.orEmpty()
+        viewModelScope.launch { editFailure(taskId, title, edit, outcome.await()) }
+    }
+
+    private fun editFailure(taskId: TaskId, title: String, edit: TaskEdit, result: Result<Task>) {
+        result.onFailure { cause ->
+            val reason = (cause as? AppException)?.error ?: AppError.Unexpected
+            message.value = TasksMessage.EditFailed(taskId, title, edit, reason)
         }
     }
 

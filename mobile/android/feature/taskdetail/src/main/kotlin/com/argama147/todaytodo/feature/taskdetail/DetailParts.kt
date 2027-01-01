@@ -47,9 +47,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
@@ -81,10 +84,20 @@ internal fun TextEditor(
     var hadFocus by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
     val isTitle = edit.field == TextField.TITLE
+    // 入力を始めたときは、続きを書きやすいように、カーソルを文字の最後に置く
+    var value by remember { mutableStateOf(TextFieldValue(edit.text, TextRange(edit.text.length))) }
+    // ViewModel が整えた文字（貼り付けた改行を空白にするなど）と食い違ったときだけ、合わせ直す
+    LaunchedEffect(edit.text) {
+        if (value.text != edit.text) value = TextFieldValue(edit.text, TextRange(edit.text.length))
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
-            value = edit.text,
-            onValueChange = actions.textChange,
+            value = value,
+            onValueChange = { changed ->
+                val textChanged = changed.text != value.text
+                value = changed
+                if (textChanged) actions.textChange(changed.text)
+            },
             readOnly = edit.status == FieldStatus.Saving,
             singleLine = singleLine,
             minLines = minLines,
@@ -124,6 +137,27 @@ internal fun TextEditor(
                 },
                 enabled = edit.status != FieldStatus.Saving,
             ) { Text(stringResource(R.string.detail_save)) }
+        }
+    }
+}
+
+/**
+ * 保存に失敗して、別の欄へ移った後も残している欄。入力した文字と理由を出す。
+ * 文字をタップすると、その文字から直せる。「やめる」で元の文字に戻す（S1）
+ */
+@Composable
+internal fun RetainedEdit(edit: TextEdit, actions: TaskDetailActions, style: TextStyle) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = edit.text.ifBlank { stringResource(R.string.detail_untitled) },
+            style = style,
+            modifier = Modifier.fillMaxWidth().clickable { actions.startEdit(edit.field) },
+        )
+        FieldStatusText(edit.status)
+        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = { actions.cancelRetained(edit.field) }) {
+                Text(stringResource(R.string.detail_cancel))
+            }
         }
     }
 }
