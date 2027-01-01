@@ -519,7 +519,6 @@ class TasksViewModelTest {
         assertNull(content(viewModel).staleSince)
     }
 
-    /** 画面と同じように購読しておく */
     /** 詳細を閉じた後にリストの移動が失敗したら、送り直さず、一覧が「リストを移せませんでした」と伝える。ボタンはなし */
     @Test
     fun watchedMoveFailure_showsMoveFailed() = runTest {
@@ -712,6 +711,7 @@ class TasksViewModelTest {
         assertNull(content(viewModel).message)
     }
 
+    /** 画面と同じように購読しておく */
     private fun TestScope.viewModel(): TasksViewModel = TasksViewModel(tasks, settings) { deviceDate }
         .also { viewModel -> backgroundScope.launch(mainDispatcher.dispatcher) { viewModel.uiState.collect {} } }
 

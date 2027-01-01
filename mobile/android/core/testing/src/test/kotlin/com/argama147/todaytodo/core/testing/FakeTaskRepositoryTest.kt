@@ -4,8 +4,11 @@ import app.cash.turbine.test
 import com.argama147.todo.shared.data.DeleteOutcome
 import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.AppException
+import com.argama147.todo.shared.model.Task
 import com.argama147.todo.shared.model.TaskEdit
+import com.argama147.todo.shared.model.TaskListId
 import com.argama147.todo.shared.model.TaskStatus
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -75,5 +78,51 @@ class FakeTaskRepositoryTest {
 
         assertTrue(deleted.await().isFailure)
         assertEquals(setOf(milk, seeds), repository.snapshot.value?.tasks?.toSet())
+    }
+
+    /** 削除を [FakeTaskRepository.failPendingDelete] で失敗させると、カードが一覧に戻る */
+    @Test
+    fun failPendingDelete_returnsCardWithReason() = runTest(mainDispatcher.dispatcher) {
+        val deleted = async { repository.deleteTask(milk.id) }
+
+        repository.failPendingDelete(milk.id, AppError.Network)
+
+        assertEquals(AppError.Network, (deleted.await().exceptionOrNull() as? AppException)?.error)
+        assertEquals(setOf(milk, seeds), repository.snapshot.value?.tasks?.toSet())
+    }
+
+    /** 親を削除すると、サブタスクも一覧から外れ、取り消すと一緒に戻る */
+    @Test
+    fun deleteParent_removesSubtasksAndUndoRestoresThem() = runTest(mainDispatcher.dispatcher) {
+        val child = testTask("child", parentId = "milk")
+        val parentRepository = FakeTaskRepository(testSnapshot(milk, child))
+
+        val deleted = async { parentRepository.deleteTask(milk.id) }
+        assertEquals(emptyList<Task>(), parentRepository.snapshot.value?.tasks)
+        assertEquals(listOf(milk), parentRepository.snapshot.value?.undoableDeletes)
+        parentRepository.undoDelete(milk.id)
+        deleted.await()
+
+        assertEquals(setOf(milk, child), parentRepository.snapshot.value?.tasks?.toSet())
+    }
+
+    /** 移動を途中で止められる。失敗したら元のリストに戻る。サブタスクも一緒に動く */
+    @Test
+    fun moveGate_failureRestoresList_successMovesSubtasks() = runTest(mainDispatcher.dispatcher) {
+        val child = testTask("child", parentId = "milk")
+        val garden = TaskListId("garden")
+        val movingRepository = FakeTaskRepository(testSnapshot(milk, child))
+        val gate = CompletableDeferred<AppError?>()
+        movingRepository.moveGate = gate
+
+        val failed = async { movingRepository.moveTask(milk.id, null, garden) }
+        assertEquals(garden, movingRepository.snapshot.value?.tasks?.first { it.id == child.id }?.listId)
+        gate.complete(AppError.Network)
+        assertTrue(failed.await().isFailure)
+        assertEquals(setOf(milk, child), movingRepository.snapshot.value?.tasks?.toSet())
+
+        movingRepository.moveGate = null
+        movingRepository.moveTask(milk.id, null, garden)
+        assertEquals(setOf(garden), movingRepository.snapshot.value?.tasks?.map { it.listId }?.toSet())
     }
 }

@@ -10,11 +10,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.argama147.todaytodo.core.designsystem.TodoTheme
 import com.argama147.todaytodo.core.testing.FakeTaskRepository
+import com.argama147.todaytodo.core.testing.TEST_LIST
 import com.argama147.todaytodo.core.testing.TaskCall
 import com.argama147.todaytodo.core.testing.testSnapshot
 import com.argama147.todaytodo.core.testing.testTask
 import com.argama147.todo.shared.model.TaskEdit
 import com.argama147.todo.shared.model.TaskId
+import com.argama147.todo.shared.model.TaskList
+import com.argama147.todo.shared.model.TaskListId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -144,6 +147,54 @@ class TaskDetailScreenTest {
         compose.waitForIdle()
 
         assertEquals(listOf(DetailResult(completed = true)), closes)
+    }
+
+    /** ごみ箱を押すと、確認なしで閉じ、削除を一覧に頼む（U2） */
+    @Test
+    fun deleteButton_closesWithDelete() {
+        show()
+
+        compose.onNodeWithContentDescription("削除").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(DetailResult(delete = DeletedTask("大掃除", 0))), closes)
+    }
+
+    /** リストの欄を押すとシートが出て、選ぶとすぐ移す。詳細は閉じない */
+    @Test
+    fun listField_opensSheetAndMoves() {
+        useTwoLists()
+        show()
+
+        compose.onNodeWithContentDescription("リストを移す。いまはマイタスク").performClick()
+        compose.onNodeWithText("移すリストを選ぶ").assertIsDisplayed()
+        compose.onNodeWithContentDescription("庭").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(TaskCall.Move(TaskId("cleaning"), null, TaskListId("garden"))), repository.calls)
+        assertEquals(emptyList<DetailResult>(), closes)
+        compose.onNodeWithText("移すリストを選ぶ").assertDoesNotExist()
+    }
+
+    /** シートでは、いまのリストに印を付ける。いまのリストを選んだら、何も送らずに閉じる */
+    @Test
+    fun currentList_isMarkedAndSendsNothing() {
+        useTwoLists()
+        show()
+
+        compose.onNodeWithContentDescription("リストを移す。いまはマイタスク").performClick()
+        compose.onNodeWithContentDescription("マイタスク、いまのリスト").performClick()
+        compose.waitForIdle()
+
+        assertEquals(emptyList<TaskCall>(), repository.calls)
+        compose.onNodeWithText("移すリストを選ぶ").assertDoesNotExist()
+    }
+
+    private fun useTwoLists() {
+        repository.snapshot.value = testSnapshot(
+            testTask("cleaning", title = "大掃除", due = today).copy(notes = "窓と換気扇"),
+            lists = listOf(TEST_LIST, TaskList(TaskListId("garden"), "庭")),
+        )
     }
 
     private fun show() {
