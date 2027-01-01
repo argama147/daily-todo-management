@@ -102,8 +102,15 @@ sealed interface TasksMessage {
     /** 更新できず、今の一覧のまま（D6） */
     data object RefreshFailed : TasksMessage
 
-    /** 完了にした。5秒だけ「元に戻す」を出す（L3） */
-    data class Completed(val taskId: TaskId) : TasksMessage
+    /** 完了にした。タスク名と行き先「完了」を伝え、5秒だけ「元に戻す」を出す（L3・L6） */
+    data class Completed(val taskId: TaskId, val title: String) : TasksMessage
+
+    /**
+     * 完了を取り消した。5秒だけ、戻り先を伝える。「元に戻す」は出さない（L7）。
+     *
+     * @param destination 期限別での戻り先の区分。リスト別は区分のタブがないので null
+     */
+    data class Reopened(val taskId: TaskId, val title: String, val destination: DueCategory?) : TasksMessage
 
     /** 操作が失敗し、一覧は元に戻った */
     data class OperationFailed(val operation: TaskAction, val reason: AppError) : TasksMessage

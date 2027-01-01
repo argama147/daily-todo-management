@@ -16,6 +16,8 @@ internal data class TasksActions(
     val selectSortOrder: (TaskListId, ListSortOrder) -> Unit = { _, _ -> },
     /** 完了にするか、未完了に戻す */
     val setCompleted: (TaskId, completed: Boolean) -> Unit = { _, _ -> },
+    /** 完了にした通知の「元に戻す」。未完了に戻し、戻した通知は出さない */
+    val undoCompleted: (TaskId) -> Unit = {},
     /** 同じ親の中で、previousId の直後に置く。null なら先頭 */
     val moveTask: (TaskId, previousId: TaskId?) -> Unit = { _, _ -> },
     val messageShown: () -> Unit = {},

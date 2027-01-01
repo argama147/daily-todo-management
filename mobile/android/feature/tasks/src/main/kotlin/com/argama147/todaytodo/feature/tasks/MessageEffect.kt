@@ -11,6 +11,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.res.stringResource
 import com.argama147.todo.shared.model.AppError
+import com.argama147.todo.shared.model.DueCategory
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** 完了の「元に戻す」を出す時間（L3）。SnackbarDuration には5秒がない */
@@ -24,7 +25,7 @@ internal fun MessageEffect(message: TasksMessage?, snackbarHostState: SnackbarHo
     val actionLabel = when (message) {
         TasksMessage.RefreshFailed -> stringResource(R.string.tasks_retry)
         is TasksMessage.Completed -> stringResource(R.string.tasks_undo)
-        is TasksMessage.OperationFailed -> null
+        is TasksMessage.Reopened, is TasksMessage.OperationFailed -> null
     }
     // 画面読み上げなどで、長く出す設定にしている人には合わせる
     val undoMillis = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
@@ -34,7 +35,7 @@ internal fun MessageEffect(message: TasksMessage?, snackbarHostState: SnackbarHo
     ) ?: UNDO_MILLIS
     val currentActions by rememberUpdatedState(actions)
     LaunchedEffect(message) {
-        val result = if (message is TasksMessage.Completed) {
+        val result = if (message is TasksMessage.Completed || message is TasksMessage.Reopened) {
             withTimeoutOrNull(undoMillis) {
                 snackbarHostState.showSnackbar(text, actionLabel, duration = SnackbarDuration.Indefinite)
             }
@@ -43,17 +44,35 @@ internal fun MessageEffect(message: TasksMessage?, snackbarHostState: SnackbarHo
         }
         when {
             result != SnackbarResult.ActionPerformed -> currentActions.messageShown()
-            message is TasksMessage.Completed -> currentActions.setCompleted(message.taskId, false)
+            message is TasksMessage.Completed -> currentActions.undoCompleted(message.taskId)
             else -> currentActions.refresh()
         }
     }
 }
 
 @Composable
+private fun titleForMessage(title: String): String =
+    shortenTitle(title).ifEmpty { stringResource(R.string.tasks_untitled) }
+
+@Composable
 private fun textOf(message: TasksMessage): String = when (message) {
     TasksMessage.RefreshFailed -> stringResource(R.string.tasks_refresh_failed)
 
-    is TasksMessage.Completed -> stringResource(R.string.tasks_message_completed)
+    is TasksMessage.Completed -> stringResource(
+        R.string.tasks_message_completed,
+        titleForMessage(message.title),
+        stringResource(DueCategory.COMPLETED_TODAY.labelRes),
+    )
+
+    is TasksMessage.Reopened -> if (message.destination != null) {
+        stringResource(
+            R.string.tasks_message_reopened_to,
+            titleForMessage(message.title),
+            stringResource(message.destination.labelRes),
+        )
+    } else {
+        stringResource(R.string.tasks_message_reopened, titleForMessage(message.title))
+    }
 
     is TasksMessage.OperationFailed -> stringResource(
         R.string.tasks_failed_with_reason,
