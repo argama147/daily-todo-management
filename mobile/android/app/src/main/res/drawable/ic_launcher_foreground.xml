@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Web版の src/app/icon.svg（100×100）を、アイコンの見える範囲（中央の 72dp）に合わせて縮めた形 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.8"
+        android:scaleY="0.8"
+        android:translateX="14"
+        android:translateY="14">
+        <path
+            android:pathData="M10,50a40,40 0,1 0,80 0a40,40 0,1 0,-80 0"
+            android:strokeWidth="2"
+            android:strokeColor="#B5E0C4" />
+        <path
+            android:pathData="M16,50a34,34 0,1 0,68 0a34,34 0,1 0,-68 0"
+            android:strokeWidth="2"
+            android:strokeColor="#B5E0C4" />
+        <path
+            android:pathData="M22,50a28,28 0,1 0,56 0a28,28 0,1 0,-56 0"
+            android:strokeWidth="2"
+            android:strokeColor="#C5E8D2" />
+        <path
+            android:pathData="M28,50a22,22 0,1 0,44 0a22,22 0,1 0,-44 0"
+            android:strokeWidth="2"
+            android:strokeColor="#C5E8D2" />
+        <path
+            android:pathData="M34,50a16,16 0,1 0,32 0a16,16 0,1 0,-32 0"
+            android:strokeWidth="1.5"
+            android:strokeColor="#D0ECD8" />
+        <path
+            android:pathData="M30,52L44,66L70,38"
+            android:strokeWidth="8"
+            android:strokeColor="#2D8B5E"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

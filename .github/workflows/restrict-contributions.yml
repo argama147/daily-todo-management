@@ -1,9 +1,10 @@
+# オーナー以外が作った Issue を自動で閉じる。
+# 外からの PR はここでは扱わず、GitHub の設定（PR を作れる人を共同作業者だけにする）で止める。
+# GitHub が 2026-12-02 から、公開リポジトリの pull_request_target を初期設定で止めたため（docs/WORKFLOW.md の 1.）。
 name: Restrict Contributions
 
 on:
   issues:
-    types: [opened]
-  pull_request_target:
     types: [opened]
 
 jobs:
@@ -11,22 +12,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
-      pull-requests: write
     steps:
       - name: Close issue if not owner
-        if: github.event_name == 'issues' && github.event.issue.user.login != 'argama147'
+        if: github.event.issue.user.login != 'argama147'
         run: |
           gh issue close ${{ github.event.issue.number }} \
             --repo ${{ github.repository }} \
             --comment "このリポジトリはオーナーのみ Issue を作成できます。コメントは歓迎します。"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Close PR if not owner
-        if: github.event_name == 'pull_request_target' && github.event.pull_request.user.login != 'argama147'
-        run: |
-          gh pr close ${{ github.event.pull_request.number }} \
-            --repo ${{ github.repository }} \
-            --comment "このリポジトリはオーナーのみ Pull Request を作成できます。"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

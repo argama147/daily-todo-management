@@ -1,31 +1,123 @@
+# Issue・PR のコメントに @claude と書くと、GitHub Actions 上で Claude Code が動く。
+# 動くのは argama147 が書いたときだけ（下の if）。アクション自体も、書き込み権限のある人かを確かめる。
+# 必要なシークレット: CLAUDE_CODE_OAUTH_TOKEN（手元で claude setup-token を実行して作る）
+# 書き方は argama147/OthelloJosekiMasterImpl の claude.yml（動作確認済み）に合わせた。
+# 2026-12-23: @beta から @v1 へ。v1 にない allowed_users は下の if に、custom_instructions は --append-system-prompt に移した。
 name: Claude Code
 
 on:
   issue_comment:
     types: [created]
+  pull_request_review_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
   issues:
     types: [opened]
+
+# 同じ Issue / PR では 1 つずつ順に動かす
+concurrency:
+  group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
 
 jobs:
   claude:
     if: |
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
-      (github.event_name == 'issues' && contains(github.event.issue.body, '@claude'))
+      github.actor == 'argama147' && (
+        (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
+        (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
+        (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude')) ||
+        (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
+      )
     runs-on: ubuntu-latest
+    # 画面の実装では Android アプリのビルドとテストを何度か動かすので、60 分にする。
+    # Claude GitHub App のトークンが 1 時間で切れるので、これより長くしても push できない
+    timeout-minutes: 60
+    # 書き込み（コメント・push・PR）は Claude GitHub App のトークンで行うので、このジョブの権限は読み取りだけにする
     permissions:
-      contents: write
-      issues: write
-      pull-requests: write
-      id-token: write
+      contents: read
+      pull-requests: read
+      issues: read
+      id-token: write # Claude GitHub App の認証（OIDC）に必要
+      actions: read # CI の結果を読む
+      checks: read # gh pr checks で CI のチェックの結果を読む
+      statuses: read # gh pr checks でコミットの状態を読む
     steps:
-      - uses: actions/checkout@v4
-      - uses: anthropics/claude-code-action@beta
+      # checkout は v5 にとどめる。v6 以降だと push が読み取りだけのトークンで行われて 403 になる
+      # （argama147/OthelloJosekiMasterImpl の Issue #6 で確かめた）
+      # fetch-depth: 0 で履歴をすべて取る（git log・blame・main との diff で確認できるように。
+      # アクション自身は PR で 20 コミット、新しいブランチで 1 コミットしか取らない）
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # Web 版（ルート）と BFF（bff/）の npm に使う Node（ci.yml と同じ 22）。
+      # BFF の CI（bff.yml）は bff/.node-version の版で動くので、ここでの結果と違うことがある
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            bff/package-lock.json
+
+      # ここから Run Claude Code までは、モバイル版（mobile/shared・mobile/android）の Gradle の準備。
+      # mobile.yml の「Android アプリ」のジョブと同じ版、同じキャッシュにする。
+      # Issue やコメントで動くジョブは、GitHub の決まりでキャッシュを読めるだけで残せない。
+      # main のモバイル CI が残したものを読むので、cache-dependency-path と key は mobile.yml と同じに保つ。
+      # Android SDK は ubuntu-latest に入っているものを使う（足りない部品は Gradle が取ってくる）
+      - name: Validate Gradle Wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            mobile/config/robolectric/robolectric.properties
+            mobile/gradle/libs.versions.toml
+            mobile/**/*.gradle.kts
+            mobile/**/gradle.properties
+            mobile/**/gradle-wrapper.properties
+
+      # スクリーンショットのテスト（Robolectric）が使う Android の部品
+      - name: Restore Robolectric cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('mobile/gradle/libs.versions.toml', 'mobile/config/robolectric/robolectric.properties') }}
+
+      - name: Run Claude Code
+        uses: anthropics/claude-code-action@v1
+        # gh はこのジョブの読み取りだけのトークンで動かす（PR・Issue・CI の結果を読むだけ）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WRANGLER_SEND_METRICS: "false" # bff.yml と同じ
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          allowed_users: "argama147"
-          custom_instructions: |
-            必ず日本語で回答・コメント・PRの作成を行ってください。
-            PR本文は以下の形式に従ってください：
-            - タイトル: 日本語で簡潔に
-            - 本文: 実装内容・変更ファイル・テスト手順を日本語で記載
-            - 関連Issueは必ず `Closes #xxx` 形式で記載してください
+          additional_permissions: |
+            actions: read
+          # コマンド1つの待ち時間。初めの設定（2 分、長くても 10 分）では Android アプリのビルドが途中で切れる
+          settings: |
+            {
+              "env": {
+                "BASH_DEFAULT_TIMEOUT_MS": "900000",
+                "BASH_MAX_TIMEOUT_MS": "1800000"
+              }
+            }
+          # Claude Code が実行してよいコマンド（2026-12-24 アーガマが「両方足す」と決定。mobile/android は 2026-12-29 に「許す」と決定）
+          # ビルド・テスト（CI と同じもの）:
+          #   Web 版（ルート、ci.yml）: npm ci、npm run lint、npx tsc --noEmit、npm run build
+          #   BFF（bff/、bff.yml）: npm --prefix bff の ci・run gen:types・run typecheck・test
+          #   モバイル版（mobile.yml）: mobile/shared/gradlew -p mobile/shared build、mobile/android/gradlew -p mobile/android build
+          #     mobile/android は、使う作業（task）だけを並べる。モジュールを指定できるのは :feature と :core のテストとスクリーンショット。
+          #     後ろに付ける引数までは絞れないので、署名の鍵やストアの認証情報は、リポジトリにもこのジョブにも置かない（署名・公開・デプロイはさせない）
+          # 確認（読むだけ）: git の status・diff・log・show・blame、gh の pr view・diff・checks・list、issue view・list、run list・view
+          # git の commit・push は claude-code-action が自分の仕組みで行う。マージ・クローズ・編集・gh api は許さない
+          claude_args: |
+            --append-system-prompt "必ず日本語で回答・コメント・PRの作成を行ってください。PR本文は .github/PULL_REQUEST_TEMPLATE/impl.md の形に従い、タイトルは日本語で簡潔に、本文に実装内容・変更ファイル・テスト手順を日本語で書いてください。関連Issueは必ず Closes #xxx の形で書いてください。PR は Draft で出し、main へ直接 push せず、マージもしないでください。bff/ の npm は npm --prefix bff で、mobile/shared の Gradle は mobile/shared/gradlew -p mobile/shared で、mobile/android の Gradle は mobile/android/gradlew -p mobile/android のすぐ後に作業の名前を書いて、リポジトリのルートから実行してください。mobile/android で使える作業は build、assembleDebug、testDebugUnitTest、lintDebug、ktlintFormat、ktlintCheck、detekt、verifyRoborazziDebug（スクリーンショットの照合）、recordRoborazziDebug（基準画像の作り直し）だけです。署名、公開、デプロイはしないでください。途中は変えたモジュールのテストだけを動かし（例: :feature:tasks:testDebugUnitTest）、最後に mobile/android/gradlew -p mobile/android build --continue --console=plain を通してください。基準画像を作り直したら、画像を開いて見た目を確かめてからコミットしてください。"
+            --allowedTools "Bash(npm ci),Bash(npm run lint *),Bash(npx tsc --noEmit *),Bash(npm run build *),Bash(npm --prefix bff ci),Bash(npm --prefix bff run gen:types *),Bash(npm --prefix bff run typecheck *),Bash(npm --prefix bff test *),Bash(mobile/shared/gradlew -p mobile/shared *),Bash(mobile/android/gradlew -p mobile/android build *),Bash(mobile/android/gradlew -p mobile/android assembleDebug *),Bash(mobile/android/gradlew -p mobile/android testDebugUnitTest *),Bash(mobile/android/gradlew -p mobile/android verifyRoborazziDebug *),Bash(mobile/android/gradlew -p mobile/android recordRoborazziDebug *),Bash(mobile/android/gradlew -p mobile/android lintDebug *),Bash(mobile/android/gradlew -p mobile/android ktlintFormat *),Bash(mobile/android/gradlew -p mobile/android ktlintCheck *),Bash(mobile/android/gradlew -p mobile/android detekt *),Bash(mobile/android/gradlew -p mobile/android :feature*:testDebugUnitTest*),Bash(mobile/android/gradlew -p mobile/android :feature*:verifyRoborazziDebug*),Bash(mobile/android/gradlew -p mobile/android :feature*:recordRoborazziDebug*),Bash(mobile/android/gradlew -p mobile/android :core*:testDebugUnitTest*),Bash(mobile/android/gradlew -p mobile/android :core*:verifyRoborazziDebug*),Bash(mobile/android/gradlew -p mobile/android :core*:recordRoborazziDebug*),Bash(git status *),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git blame *),Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr checks *),Bash(gh pr list *),Bash(gh issue view *),Bash(gh issue list *),Bash(gh run list *),Bash(gh run view *)"

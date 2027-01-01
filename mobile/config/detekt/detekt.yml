@@ -1,0 +1,23 @@
+# mobile/shared と mobile/android に共通の detekt の設定。
+# 書いていない規則は detekt の既定のまま（buildUponDefaultConfig）。変えるときは、理由も書く。
+
+complexity:
+  CyclomaticComplexMethod:
+    # sealed や enum を1行ずつ振り分けるだけの when は、項目が増えても読みにくくならない
+    ignoreSimpleWhenEntries: true
+  TooManyFunctions:
+    # インタフェースを実装した分は、実装の側では減らせない
+    ignoreOverridden: true
+
+naming:
+  FunctionNaming:
+    # Compose の関数は大文字で始める
+    ignoreAnnotated: ['Composable']
+
+style:
+  MaxLineLength:
+    # 書式は ktlint が見る（.editorconfig の max_line_length）
+    active: false
+  ReturnCount:
+    # 先頭で条件に合わないものを返す書き方は数えない
+    excludeGuardClauses: true

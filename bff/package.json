@@ -7,7 +7,7 @@
     "node": ">=26"
   },
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
     "gen:types": "openapi-typescript ../api/openapi.yaml -o src/generated/openapi.d.ts",
     "cf-typegen": "wrangler types --strict-vars=false",
     "typecheck": "npm run cf-typegen && tsc --noEmit",

@@ -15,7 +15,23 @@ const RETRYABLE_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
 export type AppErrorOptions = {
   /** INVALID_ARGUMENT のときの項目名。ほかは null。 */
   field?: string | null;
+  /** RATE_LIMITED のときに Retry-After ヘッダーで伝える秒数。 */
+  retryAfterSeconds?: number;
 };
+
+/** 契約どおりのエラーで要求を終わらせる例外。app.ts の onError が errorResponse に変える。 */
+export class ApiError extends Error {
+  override readonly name = "ApiError";
+
+  constructor(
+    readonly status: ContentfulStatusCode,
+    readonly code: ErrorCode,
+    message: string,
+    readonly options: AppErrorOptions = {},
+  ) {
+    super(message);
+  }
+}
 
 /**
  * 契約どおりの形（ErrorResponse）でエラーを返す。
@@ -38,5 +54,6 @@ export function errorResponse(
       requestId,
     },
   };
+  if (options.retryAfterSeconds !== undefined) c.header("Retry-After", String(options.retryAfterSeconds));
   return c.json(body, status);
 }

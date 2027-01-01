@@ -1,0 +1,351 @@
+package com.argama147.todaytodo.feature.tasks
+
+import com.argama147.todaytodo.core.testing.FakeSettingsRepository
+import com.argama147.todaytodo.core.testing.FakeTaskRepository
+import com.argama147.todaytodo.core.testing.MainDispatcherExtension
+import com.argama147.todaytodo.core.testing.TEST_LIST
+import com.argama147.todaytodo.core.testing.TEST_NOW
+import com.argama147.todaytodo.core.testing.TaskCall
+import com.argama147.todaytodo.core.testing.testSnapshot
+import com.argama147.todaytodo.core.testing.testTask
+import com.argama147.todo.shared.model.AppError
+import com.argama147.todo.shared.model.AppSettings
+import com.argama147.todo.shared.model.DueCategory
+import com.argama147.todo.shared.model.ListSortOrder
+import com.argama147.todo.shared.model.TaskFilterSet
+import com.argama147.todo.shared.model.TaskFilterSets
+import com.argama147.todo.shared.model.TaskList
+import com.argama147.todo.shared.model.TaskListId
+import com.argama147.todo.shared.model.TaskStatus
+import com.argama147.todo.shared.model.ViewMode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZoneContext
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.RegisterExtension
+import kotlin.time.Duration.Companion.minutes
+
+class TasksViewModelTest {
+    @JvmField
+    @RegisterExtension
+    val mainDispatcher = MainDispatcherExtension()
+
+    private val today = LocalDate(2026, 12, 24)
+    private var deviceDate = DeviceDate(today, TimeZoneContext.System.get("Asia/Tokyo"))
+
+    private val expired = testTask("expired", due = LocalDate(2026, 12, 20))
+    private val milk = testTask("milk", due = today)
+    private val seeds = testTask("seeds", due = today)
+    private val library = testTask("library", due = LocalDate(2026, 12, 25))
+
+    private val garden = TaskList(TaskListId("garden"), "庭")
+
+    private val tasks = FakeTaskRepository(testSnapshot(expired, milk, seeds, library))
+    private val settings = FakeSettingsRepository()
+
+    /** 区分ごとの件数とカードが、タブの順に出る */
+    @Test
+    fun content_groupsTasksByDue() = runTest {
+        val tabs = byDue(viewModel())
+
+        assertEquals(DueCategory.entries, tabs.tabs.map { it.category })
+        assertEquals(listOf(1, 2, 0, 1), tabs.tabs.take(4).map { it.count })
+        assertEquals(listOf(milk, seeds), tabs.tasksIn(DueCategory.TODAY))
+        assertEquals("マイタスク", tabs.cardsIn(DueCategory.TODAY).first().listTitle)
+        // 本日の期限はタブで分かるので、札は出さない
+        assertNull(tabs.cardsIn(DueCategory.TODAY).first().dueLabel)
+        assertEquals(DueCategory.EXPIRED, tabs.cardsIn(DueCategory.EXPIRED).single().dueLabel)
+        assertEquals(DueCategory.TODAY, tabs.initialTab)
+        assertFalse(tabs.nothingForToday)
+    }
+
+    /** 出さない区分はタブに出ず、前回のタブが出ていなければ先頭を開く */
+    @Test
+    fun hiddenCategories_areNotShown() = runTest {
+        settings.settings.value = AppSettings(
+            hiddenCategories = setOf(DueCategory.EXPIRED, DueCategory.TODAY),
+            lastDueTab = DueCategory.TODAY,
+        )
+
+        val tabs = byDue(viewModel())
+
+        assertEquals(DueCategory.COMPLETED_TODAY, tabs.tabs.first().category)
+        assertEquals(DueCategory.COMPLETED_TODAY, tabs.initialTab)
+        // 出していなくても、期限切れと本日にタスクはある
+        assertFalse(tabs.nothingForToday)
+    }
+
+    /** 選択中のフィルターセットにないリストのタスクは、数にも入らない */
+    @Test
+    fun filterSet_limitsLists() = runTest {
+        val water = testTask("water", listId = garden.id, due = today)
+        tasks.snapshot.value = testSnapshot(milk, water, lists = listOf(TEST_LIST, garden))
+        val gardenOnly = TaskFilterSet.create("庭だけ", listOf(garden))
+        settings.settings.value = AppSettings(filterSets = TaskFilterSets().add(gardenOnly).select(gardenOnly.id))
+
+        val viewModel = viewModel()
+
+        assertEquals(listOf(water), byDue(viewModel).tasksIn(DueCategory.TODAY))
+        viewModel.onViewModeSelected(ViewMode.BY_LIST)
+        assertEquals(listOf(garden), byList(viewModel).tabs.map { it.list })
+    }
+
+    /** 本日・期限切れ・完了のどれも空なら、本日の言葉が変わる（W10） */
+    @Test
+    fun nothingForToday_whenAllThreeAreEmpty() = runTest {
+        tasks.snapshot.value = testSnapshot(library)
+
+        assertTrue(byDue(viewModel()).nothingForToday)
+    }
+
+    /** 前回の一覧がなければ、読み込み中 → 失敗 → やり直して一覧 */
+    @Test
+    fun withoutCache_loadsThenFailsThenRetries() = runTest {
+        tasks.snapshot.value = null
+        val gate = CompletableDeferred<Unit>()
+        tasks.refreshGate = gate
+        tasks.failure = AppError.Network
+        val viewModel = viewModel()
+        assertInstanceOf(TasksUiState.Loading::class.java, viewModel.uiState.value)
+        assertEquals(DueCategory.entries, byDue(viewModel).tabs.map { it.category })
+
+        gate.complete(Unit)
+        assertInstanceOf(TasksUiState.Failed::class.java, viewModel.uiState.value)
+
+        val retry = CompletableDeferred<Unit>()
+        tasks.refreshGate = retry
+        tasks.failure = null
+        viewModel.refresh()
+        assertInstanceOf(TasksUiState.Loading::class.java, viewModel.uiState.value)
+
+        tasks.snapshot.value = testSnapshot(milk)
+        retry.complete(Unit)
+        assertNull(content(viewModel).staleSince)
+    }
+
+    /** 前回の一覧は、取得できるまで「前回の内容」として出す */
+    @Test
+    fun cachedContent_isStaleUntilRefreshed() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        tasks.refreshGate = gate
+        val viewModel = viewModel()
+
+        val updating = content(viewModel)
+        assertEquals(LocalDateTime(2026, 12, 24, 12, 0), updating.staleSince)
+        assertEquals(RefreshTrigger.AUTO, updating.refreshing)
+
+        gate.complete(Unit)
+        val updated = content(viewModel)
+        assertNull(updated.staleSince)
+        assertNull(updated.refreshing)
+        assertNull(updated.message)
+    }
+
+    /** 更新に失敗しても一覧は残り、一度だけ知らせる（D6） */
+    @Test
+    fun refreshFailure_keepsContentAndShowsMessageOnce() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Unavailable
+
+        viewModel.refresh(RefreshTrigger.PULL)
+        val failed = content(viewModel)
+        assertEquals(TasksMessage.RefreshFailed, failed.message)
+        assertEquals(2, byDue(viewModel).cardsIn(DueCategory.TODAY).size)
+        assertEquals(LocalDateTime(2026, 12, 24, 12, 0), failed.staleSince)
+
+        viewModel.onMessageShown()
+        assertNull(content(viewModel).message)
+    }
+
+    /** 続けて頼んだときは、最後の1回の結果だけを見る */
+    @Test
+    fun refreshAgain_followsLatestRequest() = runTest {
+        val first = CompletableDeferred<Unit>()
+        tasks.refreshGate = first
+        val viewModel = viewModel()
+        val second = CompletableDeferred<Unit>()
+        tasks.refreshGate = second
+        viewModel.refresh(RefreshTrigger.PULL)
+
+        first.complete(Unit)
+        assertEquals(RefreshTrigger.PULL, content(viewModel).refreshing)
+
+        second.complete(Unit)
+        assertNull(content(viewModel).refreshing)
+    }
+
+    /** 日付が変わったら、並べ分け直して取り直す。変わっていなければ何もしない（W12） */
+    @Test
+    fun dateChange_regroupsAndRefreshes() = runTest {
+        val viewModel = viewModel()
+        viewModel.onDateMayHaveChanged()
+        assertEquals(listOf(TaskCall.Refresh), tasks.calls)
+
+        deviceDate = deviceDate.copy(today = LocalDate(2026, 12, 25))
+        viewModel.onDateMayHaveChanged()
+
+        assertEquals(listOf(TaskCall.Refresh, TaskCall.Refresh), tasks.calls)
+        val tabs = byDue(viewModel)
+        assertEquals(listOf(library), tabs.tasksIn(DueCategory.TODAY))
+        assertEquals(3, tabs.cardsIn(DueCategory.EXPIRED).size)
+    }
+
+    /** 表示方式を切り替えても、方式ごとに前回のタブを覚えている（Q12） */
+    @Test
+    fun viewModeAndTabs_areRemembered() = runTest {
+        tasks.snapshot.value = testSnapshot(milk, lists = listOf(TEST_LIST, garden))
+        val viewModel = viewModel()
+
+        viewModel.onDueTabShown(DueCategory.TOMORROW)
+        viewModel.onViewModeSelected(ViewMode.BY_LIST)
+        // はじめて開くときは先頭のリスト
+        assertEquals(TEST_LIST.id, byList(viewModel).initialTab)
+
+        viewModel.onListTabShown(garden.id)
+        assertEquals(garden.id, byList(viewModel).initialTab)
+
+        viewModel.onViewModeSelected(ViewMode.BY_DUE)
+        assertEquals(DueCategory.TOMORROW, byDue(viewModel).initialTab)
+        assertEquals(garden.id, settings.settings.value.lastListTab)
+    }
+
+    /** リスト別は、サブタスクを親の下に置き、完了したタスクを分ける */
+    @Test
+    fun byList_groupsSubtasksAndCompletedTasks() = runTest {
+        val child = testTask("child", position = "0").copy(parentId = seeds.id)
+        val done = testTask("done").copy(status = TaskStatus.COMPLETED, completedAt = TEST_NOW)
+        tasks.snapshot.value = testSnapshot(milk, seeds, child, done, expired)
+        settings.settings.value = AppSettings(viewMode = ViewMode.BY_LIST)
+
+        val tab = byList(viewModel()).tabs.single()
+
+        assertEquals(listOf(expired, milk, seeds, child), tab.active.map { it.task })
+        assertEquals(listOf(0, 0, 0, 1), tab.active.map { it.depth })
+        assertEquals(
+            listOf(DueCategory.EXPIRED, DueCategory.TODAY, DueCategory.TODAY, null),
+            tab.active.map { it.dueLabel },
+        )
+        assertEquals(4, tab.count)
+        assertEquals(today, tab.completed.single().completedOn)
+    }
+
+    /** 並び順は、選んだリストだけが変わる（Q13） */
+    @Test
+    fun sortOrder_isRememberedPerList() = runTest {
+        val water = testTask("water", listId = garden.id, due = LocalDate(2026, 12, 30), position = "0")
+        val weed = testTask("weed", listId = garden.id, due = today, position = "1")
+        tasks.snapshot.value = testSnapshot(library, milk, water, weed, lists = listOf(TEST_LIST, garden))
+        settings.settings.value = AppSettings(viewMode = ViewMode.BY_LIST)
+        val viewModel = viewModel()
+        assertEquals(listOf(water, weed), byList(viewModel).tabs.last().active.map { it.task })
+
+        viewModel.onSortOrderSelected(garden.id, ListSortOrder.DUE_DATE)
+
+        val (first, second) = byList(viewModel).tabs
+        assertEquals(ListSortOrder.MANUAL, first.sortOrder)
+        assertEquals(ListSortOrder.DUE_DATE, second.sortOrder)
+        assertEquals(listOf(weed, water), second.active.map { it.task })
+    }
+
+    /** リスト別で前回の一覧がなければ、タブなしで待つ */
+    @Test
+    fun byListWithoutCache_hasNoTabs() = runTest {
+        tasks.snapshot.value = null
+        tasks.refreshGate = CompletableDeferred()
+        settings.settings.value = AppSettings(viewMode = ViewMode.BY_LIST)
+
+        assertEquals(TasksUiState.Loading(TasksTabs.ByList()), viewModel().uiState.value)
+    }
+
+    /** 完了にすると「完了」へ移り、「元に戻す」が出る。取り消すと、どちらも元に戻る（W13・W14） */
+    @Test
+    fun complete_canBeUndone() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onCompletedChanged(milk.id, completed = true)
+        assertEquals(listOf(milk.id), byDue(viewModel).tasksIn(DueCategory.COMPLETED_TODAY).map { it.id })
+        assertEquals(TasksMessage.Completed(milk.id), content(viewModel).message)
+
+        viewModel.onCompletedChanged(milk.id, completed = false)
+        assertEquals(listOf(milk, seeds), byDue(viewModel).tasksIn(DueCategory.TODAY))
+        assertNull(content(viewModel).message)
+    }
+
+    /** ほかのタスクを未完了に戻しても、「元に戻す」は残る */
+    @Test
+    fun reopenAnother_keepsUndo() = runTest {
+        val viewModel = viewModel()
+        viewModel.onCompletedChanged(milk.id, completed = true)
+
+        viewModel.onCompletedChanged(seeds.id, completed = false)
+
+        assertEquals(TasksMessage.Completed(milk.id), content(viewModel).message)
+    }
+
+    /** 失敗したら、操作と理由を伝える */
+    @Test
+    fun operationFailure_tellsReason() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Network
+
+        viewModel.onCompletedChanged(milk.id, completed = true)
+        assertEquals(
+            TasksMessage.OperationFailed(TaskAction.COMPLETE, AppError.Network),
+            content(viewModel).message,
+        )
+
+        viewModel.onTaskMoved(seeds.id, previousId = null)
+        assertEquals(
+            TasksMessage.OperationFailed(TaskAction.REORDER, AppError.Network),
+            content(viewModel).message,
+        )
+    }
+
+    @Test
+    fun move_isSentWithinSameList() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onTaskMoved(milk.id, previousId = seeds.id)
+
+        assertEquals(TaskCall.Move(milk.id, seeds.id, destinationListId = null), tasks.calls.last())
+    }
+
+    /** 操作の後に一覧が取り直されたら、「前回の内容」の印が消える */
+    @Test
+    fun refetchAfterOperation_clearsStale() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Unavailable
+        viewModel.refresh()
+        assertEquals(LocalDateTime(2026, 12, 24, 12, 0), content(viewModel).staleSince)
+
+        tasks.snapshot.value = testSnapshot(milk).copy(fetchedAt = TEST_NOW + 1.minutes)
+
+        assertNull(content(viewModel).staleSince)
+    }
+
+    /** 画面と同じように購読しておく */
+    private fun TestScope.viewModel(): TasksViewModel = TasksViewModel(tasks, settings) { deviceDate }
+        .also { viewModel -> backgroundScope.launch(mainDispatcher.dispatcher) { viewModel.uiState.collect {} } }
+
+    private fun content(viewModel: TasksViewModel): TasksUiState.Content =
+        assertInstanceOf(TasksUiState.Content::class.java, viewModel.uiState.value)
+
+    private fun byDue(viewModel: TasksViewModel): TasksTabs.ByDue =
+        assertInstanceOf(TasksTabs.ByDue::class.java, viewModel.uiState.value.tabs)
+
+    private fun byList(viewModel: TasksViewModel): TasksTabs.ByList =
+        assertInstanceOf(TasksTabs.ByList::class.java, viewModel.uiState.value.tabs)
+
+    private fun TasksTabs.ByDue.cardsIn(category: DueCategory) = tabs.single { it.category == category }.cards
+
+    private fun TasksTabs.ByDue.tasksIn(category: DueCategory) = cardsIn(category).map { it.task }
+}

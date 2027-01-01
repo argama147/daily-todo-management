@@ -1,0 +1,9 @@
+# Gradle・Kotlin
+.gradle/
+.kotlin/
+build/
+
+# Android Studio・手元の設定
+.idea/
+*.iml
+local.properties

@@ -1,0 +1,6 @@
+// テスト用の D1 に、本番と同じマイグレーション（migrations/）を当てる。
+import { applyD1Migrations, type D1Migration } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+
+const { DB, TEST_MIGRATIONS } = env as Env & { TEST_MIGRATIONS: D1Migration[] };
+await applyD1Migrations(DB, TEST_MIGRATIONS);

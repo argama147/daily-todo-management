@@ -83,8 +83,8 @@ api-contract.md の9本のエンドポイントと14のエラーコードに、�
 
 | エンドポイント | 成功 | エラー |
 | --- | --- | --- |
-| A1 authGoogle | 200 | 400 INVALID\_ARGUMENT、401 AUTH\_CODE\_INVALID、403 SCOPE\_MISSING |
-| A2 authRefresh | 200 | 401 SESSION\_EXPIRED |
+| A1 authGoogle | 200 | 400 INVALID\_ARGUMENT、401 AUTH\_CODE\_INVALID、401 REAUTH\_REQUIRED、403 SCOPE\_MISSING |
+| A2 authRefresh | 200 | 401 SESSION\_EXPIRED、401 REAUTH\_REQUIRED |
 | A3 authSignout | 204 | 401 UNAUTHENTICATED |
 | T1 getSnapshot | 200（完了あり、completedMin なし、打ち切り） | 400 INVALID\_ARGUMENT、401 REAUTH\_REQUIRED、502 UPSTREAM\_ERROR、426 UPGRADE\_REQUIRED（common） |
 | T2 listTaskLists | 200 | 503 UNAVAILABLE、403 SCOPE\_MISSING（common） |
@@ -98,10 +98,10 @@ api-contract.md の9本のエンドポイントと14のエラーコードに、�
 
 ```bash
 cd api
-REDOCLY_TELEMETRY=off npx @redocly/cli@2.95.1 lint
+REDOCLY_TELEMETRY=off npx @redocly/cli@2.97.0 lint
 ```
 
-Redocly CLI の版は 2026-12-18 に npm で確かめた最新の安定版です。CI（I7）に入れるときに版を確かめ直します。
+Redocly CLI の版は 2026-12-19 に npm で確かめた最新の安定版（2.97.0）で、CI（[.github/workflows/bff.yml](../.github/workflows/bff.yml)、I7）も同じ版を使います。版を上げるときは、このファイル、redocly.yaml、bff.yml の3か所をそろえます。
 
 ## 変えるときの決まり
 

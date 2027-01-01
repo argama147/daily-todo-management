@@ -1,5 +1,5 @@
 {
-  "description": "A2 更新できた。refreshToken も新しくなり、渡した古いものは使えなくなる",
+  "description": "A2 更新できた。refreshToken も新しくなり、渡した古いものは使い終わりになる",
   "operationId": "authRefresh",
   "requestValid": true,
   "request": {

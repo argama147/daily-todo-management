@@ -1,5 +1,5 @@
 {
-  "description": "A3 サインアウトした。BFF のセッションだけを消し、Google の許可は取り消さない",
+  "description": "A3 サインアウトした。BFF のセッションを消し、最後の端末なら保存した Google の refresh_token も消す。Google の許可は取り消さない",
   "operationId": "authSignout",
   "requestValid": true,
   "request": {

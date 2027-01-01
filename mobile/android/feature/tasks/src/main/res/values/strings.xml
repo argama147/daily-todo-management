@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tasks_view_by_due">期限別</string>
+    <string name="tasks_view_by_list">リスト別</string>
+    <string name="tasks_menu">メニュー</string>
+    <string name="tasks_refresh">更新</string>
+
+    <string name="tasks_category_expired">期限切れ</string>
+    <string name="tasks_category_today">本日</string>
+    <string name="tasks_category_completed">完了</string>
+    <string name="tasks_category_tomorrow">明日</string>
+    <string name="tasks_category_day_after_tomorrow">明後日</string>
+    <string name="tasks_category_within_week">一週間</string>
+    <string name="tasks_category_within_month">一ヶ月</string>
+    <string name="tasks_category_long_term">一ヶ月以上</string>
+    <string name="tasks_category_no_deadline">期限なし</string>
+
+    <string name="tasks_untitled">(タイトルなし)</string>
+    <string name="tasks_untitled_list">(無題のリスト)</string>
+    <string name="tasks_due_today">今日</string>
+    <string name="tasks_due_expired">%1$s・%2$d日経過</string>
+
+    <string name="tasks_completed_today">今日完了</string>
+    <string name="tasks_completed_on">%1$sに完了</string>
+
+    <string name="tasks_complete">%1$sを完了にする</string>
+    <string name="tasks_reopen">%1$sを未完了に戻す</string>
+    <string name="tasks_move_up">上へ動かす</string>
+    <string name="tasks_move_down">下へ動かす</string>
+
+    <string name="tasks_message_completed">完了にしました</string>
+    <string name="tasks_undo">元に戻す</string>
+    <string name="tasks_complete_failed">完了にできませんでした</string>
+    <string name="tasks_reopen_failed">未完了に戻せませんでした</string>
+    <string name="tasks_reorder_failed">並べ替えられませんでした</string>
+    <string name="tasks_failed_with_reason">%1$s。%2$s</string>
+    <string name="tasks_reason_network">電波の届くところで、もう一度試してください</string>
+    <string name="tasks_reason_not_found">別の端末で削除されたタスクです</string>
+    <string name="tasks_reason_sign_in">もう一度サインインしてください</string>
+    <string name="tasks_reason_upgrade">アプリを更新してください</string>
+    <string name="tasks_reason_move_not_allowed">Google の制限で、このタスクは動かせません</string>
+    <string name="tasks_reason_later">時間をおいて、もう一度試してください</string>
+
+    <string name="tasks_sort_manual">手動順</string>
+    <string name="tasks_sort_due_date">期限順</string>
+    <string name="tasks_completed_section">完了（%1$d件）</string>
+    <string name="tasks_expand">開く</string>
+    <string name="tasks_collapse">閉じる</string>
+
+    <string name="tasks_empty_no_today">今日期限のタスクはありません</string>
+    <string name="tasks_empty_all_done">すべて完了しました！</string>
+    <string name="tasks_empty_completed">今日完了したタスクはありません</string>
+    <string name="tasks_empty_category">%1$sのタスクはありません</string>
+    <string name="tasks_empty_no_tabs">表示する区分が選ばれていません</string>
+    <string name="tasks_empty_list">タスクはありません</string>
+    <string name="tasks_empty_no_lists">表示するリストがありません</string>
+
+    <string name="tasks_loading">読み込み中</string>
+    <string name="tasks_load_failed">タスクを読み込めませんでした</string>
+    <string name="tasks_load_failed_detail">電波の届くところで、もう一度試してください</string>
+    <string name="tasks_reload">もう一度読み込む</string>
+    <string name="tasks_refresh_failed">更新できませんでした</string>
+    <string name="tasks_retry">再試行</string>
+    <string name="tasks_stale">%1$s に取得した内容です</string>
+    <string name="tasks_truncated">タスクが多いため、一部だけを表示しています</string>
+</resources>

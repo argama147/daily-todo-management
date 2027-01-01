@@ -1,5 +1,5 @@
 {
-  "description": "A2 refreshToken が無効（期限切れ、使用済み、サインアウト済み）。アプリはサインイン画面に戻す",
+  "description": "A2 refreshToken が無効（期限切れ、使い終わって60秒を過ぎた、サインアウト済み）。アプリはサインイン画面に戻す",
   "operationId": "authRefresh",
   "requestValid": true,
   "request": {

@@ -4,6 +4,8 @@ description: 仕様Issueをテンプレートに沿って作成する
 
 以下の手順で仕様Issueを作成してください。
 
+テンプレートの正は `.github/ISSUE_TEMPLATE/spec.yml`（Issue フォーム）。項目と見出しは spec.yml の4項目（概要／追加・変更内容／変更しない範囲（スコープ外）／備考）にそろえる。spec.yml を変えたときは、このスキルの見出しも合わせて直す。
+
 ## 手順
 
 ### 1. 内容をヒアリングする
@@ -27,16 +29,16 @@ AskUserQuestion ツールを使って以下を一括で確認する:
 **タイトル:** [仕様] <title>
 
 **本文:**
-## 概要
+### 概要
 <overview>
 
-## 追加・変更内容
+### 追加・変更内容
 <changes>
 
-## 変更しない範囲（スコープ外）
+### 変更しない範囲（スコープ外）
 <out_of_scope>
 
-## 備考
+### 備考
 <notes>
 ---
 この内容でIssueを作成しますか？
@@ -50,16 +52,16 @@ gh issue create \
   --label spec \
   --assignee argama147 \
   --body "$(cat <<'EOF'
-## 概要
+### 概要
 <overview>
 
-## 追加・変更内容
+### 追加・変更内容
 <changes>
 
-## 変更しない範囲（スコープ外）
+### 変更しない範囲（スコープ外）
 <out_of_scope>
 
-## 備考
+### 備考
 <notes>
 EOF
 )"

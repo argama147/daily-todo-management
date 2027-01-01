@@ -9,7 +9,7 @@
 
 - 対象: 今日のタスク Web版（Next.js App Router ＋ NextAuth v5 ＋ Google Tasks API）。
 - 本番: Vercel。`main` にマージされると本番に自動デプロイされる。PR ごとに Vercel のプレビュー環境ができる。
-- オーナー: argama147。Issue と PR はオーナーだけが作れる（`restrict-contributions.yml`）。
+- オーナー: argama147。Issue と PR を作るのはオーナーだけ。外からの Issue は `restrict-contributions.yml` が自動で閉じ、外からの PR は GitHub の設定で作れないようにする（Settings → General → Features の Pull requests を「Collaborators only」。2026-12-29 オーナーが決定）。Dependabot の PR は今までどおり届く。
 - 関連文書: 仕様は [SPEC.md](../SPEC.md)、設計は [DESIGN.md](../DESIGN.md)、Google API の注意点は [API_NOTES.md](../API_NOTES.md)、環境構築は [README.md](../README.md) と [SETUP.md](../SETUP.md)。
 - Git の細かいルールは [.claude/rules/git.md](../.claude/rules/git.md)、テンプレートは [.claude/rules/pr-templates.md](../.claude/rules/pr-templates.md)。この文書はそれを含む全体の流れを書いたもの。
 
@@ -18,8 +18,8 @@
 | 役割 | 担当 | やること |
 |---|---|---|
 | オーナー | アーガマ | 何をやるかの判断、仕様の確定、PR のレビュー、Ready for review への切り替え、マージ、本番の確認 |
-| Claude（Claude Duet・Claude Code） | Claude | 調査、仕様Issue の下書き、実装、Draft PR の作成、CI の確認、報告 |
-| Claude Code Action | Issue / コメントの `@claude` | オーナーが `@claude` と書いたときだけ動く（`claude.yml`）。この仕組みは残す（決めてほしい点 8、2026-12-17 決定） |
+| Claude（Claude Duet・Claude Code） | Claude | 調査、仕様Issue の下書き、実装、Draft PR の作成、CI の確認、報告。どの Claude が受け持つかは 9. |
+| Claude Code Action | Issue / コメントの `@claude` | オーナーが `@claude` と書いたときだけ動く（`claude.yml`）。この仕組みは残す（決めてほしい点 8、2026-12-17 決定）。許すコマンドは、CI と同じビルド・テスト（Web 版の npm、bff/ の npm、mobile/shared と mobile/android の Gradle）と、確認用に読むだけの git・gh。マージ・クローズ・編集と、アプリの署名・公開はさせない（2026-12-24 アーガマが「両方足す」、2026-12-29 に mobile/android を「許す」と決定） |
 
 **Claude がしないこと**: `main` への直接 push、PR のマージ、Ready for review への切り替え、本番デプロイの操作、Vercel や Google Cloud の設定変更、リポジトリ外への公開や連絡。
 
@@ -84,7 +84,8 @@ flowchart TD
 ### 3-4. Draft PR
 
 - Claude が作る PR は必ず Draft。Assignees に `argama147` を入れる。
-- 本文は実装 PR テンプレート（`.github/PULL_REQUEST_TEMPLATE/impl.md`）の見出しに沿う: 関連仕様Issue / 実装内容 / 変更ファイル / テスト手順 / スクリーンショット / 備考。
+- 本文は実装 PR テンプレート（`.github/PULL_REQUEST_TEMPLATE/impl.md`）の見出しに沿う: 判定 / 判断してほしいこと / 関連仕様Issue / 実装内容 / 変更ファイル / テスト手順 / スクリーンショット / 備考。
+- **PR の判定:** PR 本文の一番上に「判定」（🟢 マージしてよい / 🟡 要確認 / 🔴 マージ不可）を 1 つだけ書き、そのすぐ下に「判断してほしいこと」を最大 3 つまで（それぞれ Q・推奨・確認するもの（リンク）の 3 行、なければ「なし」）書く。文言はテンプレートのままにし、判定の上には何も置かない。答えをもらって判断待ちがなくなったら、判定を 🟢 に書き換え、答えを本文に記録する（2026-12-23 オーナーが決定）。
 - 仕様Issue がない PR は「関連仕様Issue」に「なし（理由）」と書く。
 - UI を変えたときはスクリーンショットを付ける。
 - PR 本文は日本語。
@@ -159,8 +160,6 @@ flowchart TD
 
 ## 7. 既知の課題（別の作業として扱う）
 
-- `restrict-contributions.yml` が PR で起動に失敗している（原因未調査、#160・#161 で確認）。
-- `claude.yml` が `anthropics/claude-code-action@beta` のまま。`@v1` への更新は別の PR で行い、Draft PR が上限の3本を下回ってから作る（決めてほしい点 8、2026-12-17 決定）。
 - `CLAUDE.md` が参照する `../common/.claude/rules/` はリポジトリの外にあり、クラウドの Claude からは読めない。
 - SETUP.md の機能・ファイル構成の記述が今のコードより古い。
 
@@ -177,4 +176,58 @@ flowchart TD
 | 5 | 共有ファイル（CLAUDE.md、.claude/rules/、.github/）の担当 | Web版の作業で変えてよい。モバイル版に影響するときは PR 本文に書き、モバイル版側にも知らせる | 決定（2026-12-17、推奨どおり） |
 | 6 | Claude が同時に開く Draft PR の上限 | 積み上げを含めて3本 | 決定（2026-12-17、推奨どおり） |
 | 7 | マージ方式 | 今まで通りマージコミット | 決定（2026-12-17、推奨どおり） |
-| 8 | `@claude`（Claude Code Action）の扱い | 残す。`@beta` から `@v1` への更新は別の PR で行う | 決定（2026-12-17、推奨どおり） |
+| 8 | `@claude`（Claude Code Action）の扱い | 残す。`@beta` から `@v1` への更新は別の PR で行う | 決定（2026-12-17、推奨どおり）。`@v1` への更新は #204、許すコマンドの追加は #210 で済み |
+
+## 9. AI の分担と 12 月 30 日からの切り替え
+
+> 仕様Issue までは Claude Duet、実装とテストは Claude Code（`@claude`）が受け持ち、マージはオーナーがします（2026-12-19 オーナーが通話で決定）。
+> 2026-12-29 までは Duet を多めに使い、2026-12-30 からは claude.ai と Claude Code に任せられる分を移します（2026-12-28 オーナーが「12月30日から」と決定。はじめの予定は 2027-01-10）。
+> どの AI でも続きができるよう、決まったことは必ずこのリポジトリの Markdown に書き戻します。
+> 2026-12-30 からの「PR の確認・判断の整理」は Claude Code が受け持ちます（2026-12-21 オーナーが決定。オーナーの言葉:「2027-01-10〜 PRの確認・判断の整理 はClaude Code が行う。」「全リポジトリ同じ」）。
+> Draft PR を出すと、Copilot が自動で 1 回レビューします（深さは Lite）。指摘は Claude Code が 1 件ずつ確かめ、直すか、直さない理由を PR に書きます。マージの判断はオーナーのままです（2026-12-28 オーナーが決定）。
+
+2. の「Claude（Claude Duet・Claude Code）」を、どの Claude が受け持つかに分けたものです。
+
+```mermaid
+flowchart LR
+    A["調査・仕様Issue の下書き（3-2）"] --> B["オーナーが確定"]
+    B --> C["Issue に @claude"]
+    C --> D["claude.yml で実装<br/>lint・型・ビルドを通す"]
+    D --> E["Draft PR（3-4）"]
+    E --> P["Copilot の最初のレビュー<br/>自動で1回・Lite"]
+    P --> F["確認・判断の整理<br>12月30日からは Claude Code<br/>Copilot の指摘も確かめる"]
+    F --> G{"オーナーがマージ（3-7）"}
+    G -- 直してほしい点あり --> D
+
+    classDef duet fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef code fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef owner fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+    classDef copilot fill:#f3e8ff,stroke:#9333ea,color:#581c87
+    class A,F duet
+    class C,D,E code
+    class B,G owner
+    class P copilot
+```
+
+色の意味: 青は Duet（12 月 30 日からは claude.ai。ただし「確認・判断の整理」は Claude Code）、緑は Claude Code、紫は Copilot、橙はオーナー。
+
+| 工程 | 〜2026-12-29 | 2026-12-30〜 | オーナー |
+|---|---|---|---|
+| 調査・仕様Issue の下書き（3-2） | Claude Duet | claude.ai | 内容を確定する |
+| 設計ドキュメント | 基本は作らない（DESIGN.md は今のまま） | 同じ | 要るときだけ指示する |
+| 実装・テスト・Draft PR（3-3〜3-5） | Claude Code（Issue に `@claude`、`claude.yml`） | 同じ | Issue に `@claude` と書いて頼む |
+| Dependabot の PR の確認（4.） | Claude Duet | Claude Code（2026-12-21 オーナーが決定） | マージする |
+| Copilot の最初のレビュー | なし | Copilot（Draft PR を出したときに自動で 1 回、深さは Lite） | — |
+| PR の確認・判断の整理 | Claude Duet | Claude Code（2026-12-21 オーナーが決定）。Copilot の指摘も 1 件ずつ確かめ、直すか、直さない理由を PR に書く | — |
+| プレビュー・本番の確認、マージ | しない | しない | オーナー |
+
+12 月 30 日からの切り替えの決まり:
+
+| 項目 | 決まり |
+|---|---|
+| 正本 | このリポジトリの Markdown（この文書、SPEC.md、mobile/docs/ など）と仕様Issue。claude.ai と Claude Code はこれを読んで続きをする |
+| Duet にしかない情報 | チャンネルのメモ、スレッドのやりとり、Claude Doc に頼らない。決まったことはその都度 PR か仕様Issue に書き戻す（6. と同じ） |
+| claude.ai で続けるとき | 最初にこの文書と関係する仕様Issue を読ませ、1 問ずつ聞く決まりで進める |
+| Claude Code で続けるとき | Issue に `@claude` と書いて GitHub Actions 上で動かすか、手元の Claude Code で動かす |
+| Copilot のレビュー | Draft PR を出したときに自動で 1 回（深さは Lite）。push のたびにはしない。Copilot のレビューだけでは Claude Code は動かないので、レビューが付いたら PR に `@claude` と書いて確認を頼む。Copilot の承認はマージの条件にしない（2026-12-28 オーナーが決定） |
+| `@claude` の仕組み | `claude.yml`（`anthropics/claude-code-action@v1`）。Issue を開いたときと、Issue・PR のコメントやレビューに `@claude` と書いたときに動く（argama147 だけ）。許すコマンドは 2. の表のとおり、CI と同じビルド・テストと、確認用に読むだけの git・gh（#204・#210 で更新済み）。シークレット `CLAUDE_CODE_OAUTH_TOKEN` が要る |

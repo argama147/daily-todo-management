@@ -1,0 +1,33 @@
+{
+  "description": "A2 Google 側で許可が取り消された、または Google の refresh_token が失効した。BFF はこの端末のセッションを消し、アプリはサインイン画面に戻す",
+  "operationId": "authRefresh",
+  "requestValid": true,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/refresh",
+    "query": {},
+    "headers": {
+      "X-App-Version": "1.0.0+1",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "refreshToken": "rt_example_refresh_0001"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "X-Request-Id": "01JFXK3Q8V2N7T",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "error": {
+        "code": "REAUTH_REQUIRED",
+        "message": "google authorization was revoked",
+        "field": null,
+        "retryable": false,
+        "requestId": "01JFXK3Q8V2N7T"
+      }
+    }
+  }
+}

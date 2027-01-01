@@ -1,0 +1,163 @@
+package com.argama147.todaytodo.feature.tasks
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.argama147.todo.shared.data.SettingsRepository
+import com.argama147.todo.shared.data.TaskRepository
+import com.argama147.todo.shared.data.TaskSnapshot
+import com.argama147.todo.shared.model.AppError
+import com.argama147.todo.shared.model.AppException
+import com.argama147.todo.shared.model.AppSettings
+import com.argama147.todo.shared.model.DueCategory
+import com.argama147.todo.shared.model.ListSortOrder
+import com.argama147.todo.shared.model.Task
+import com.argama147.todo.shared.model.TaskEdit
+import com.argama147.todo.shared.model.TaskId
+import com.argama147.todo.shared.model.TaskListId
+import com.argama147.todo.shared.model.ViewMode
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.WhileSubscribed
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.datetime.toLocalDateTime
+import javax.inject.Inject
+import kotlin.time.Duration.Companion.seconds
+
+/** 一覧画面。並べ分けは共通ビルドの TaskCategorizer がし、ここでは設定・日付・更新の様子と合わせる。 */
+@HiltViewModel
+class TasksViewModel @Inject constructor(
+    private val taskRepository: TaskRepository,
+    private val settingsRepository: SettingsRepository,
+    private val dateSource: DeviceDateSource,
+) : ViewModel() {
+    private val date = MutableStateFlow(dateSource.current())
+    private val refreshState = MutableStateFlow(RefreshState())
+    private val message = MutableStateFlow<TasksMessage?>(null)
+    private var refreshJob: Job? = null
+
+    val uiState: StateFlow<TasksUiState> = combine(
+        settingsRepository.settings,
+        taskRepository.snapshot,
+        date,
+        refreshState,
+        message,
+        ::toUiState,
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT), TasksUiState.Loading())
+
+    init {
+        refresh()
+        viewModelScope.launch {
+            // 操作の後に TaskRepository が取り直したときも、もう前回の内容ではない。最初の1つは前回の一覧
+            taskRepository.snapshot.mapNotNull { it?.fetchedAt }.distinctUntilChanged().drop(1).collect {
+                refreshState.update { it.copy(upToDate = true) }
+            }
+        }
+    }
+
+    fun refresh(trigger: RefreshTrigger = RefreshTrigger.AUTO) {
+        // 前の結果を待つのをやめるだけで、取得は止まらない。同時に頼んだ分は TaskRepository がまとめる
+        refreshJob?.cancel()
+        refreshState.update { it.copy(running = trigger, failed = false) }
+        message.update { it.takeUnless { it == TasksMessage.RefreshFailed } }
+        refreshJob = viewModelScope.launch {
+            val succeeded = taskRepository.refresh().isSuccess
+            refreshState.value = RefreshState(upToDate = succeeded, failed = !succeeded)
+            if (!succeeded) message.value = TasksMessage.RefreshFailed
+        }
+    }
+
+    /** 前面に戻ったときと、端末の日付・時刻・タイムゾーンが変わったときに呼ぶ（W12） */
+    fun onDateMayHaveChanged() {
+        val current = dateSource.current()
+        if (current == date.value) return
+        date.value = current
+        refreshState.update { it.copy(upToDate = false) }
+        refresh()
+    }
+
+    /** 表示方式と、方式ごとのタブは、次に起動したときも同じにする（Q12） */
+    fun onViewModeSelected(viewMode: ViewMode) = updateSettings { it.copy(viewMode = viewMode) }
+
+    fun onDueTabShown(category: DueCategory) = updateSettings { it.copy(lastDueTab = category) }
+
+    fun onListTabShown(listId: TaskListId) = updateSettings { it.copy(lastListTab = listId) }
+
+    /** 並び順はリストごとに覚える（Q13） */
+    fun onSortOrderSelected(listId: TaskListId, sortOrder: ListSortOrder) =
+        updateSettings { it.copy(sortOrders = it.sortOrders + (listId to sortOrder)) }
+
+    /** 完了と、その取消（W13・W14）。一覧にはすぐ反映される */
+    fun onCompletedChanged(taskId: TaskId, completed: Boolean) {
+        val shown = TasksMessage.Completed(taskId)
+        // 取り消したら、もう押せない「元に戻す」を残さない
+        message.update { if (completed) shown else it.takeUnless { it == shown } }
+        operate(if (completed) TaskAction.COMPLETE else TaskAction.REOPEN) {
+            taskRepository.editTask(taskId, TaskEdit.Completion(completed))
+        }
+    }
+
+    /** 手動順の並べ替え（Q21）。同じ親の中で、[previousId] の直後に置く。null なら先頭 */
+    fun onTaskMoved(taskId: TaskId, previousId: TaskId?) =
+        operate(TaskAction.REORDER) { taskRepository.moveTask(taskId, previousId) }
+
+    fun onMessageShown() {
+        message.value = null
+    }
+
+    /** 失敗したら TaskRepository が一覧を元に戻すので、理由だけを伝える */
+    private fun operate(action: TaskAction, block: suspend () -> Result<Task>) {
+        viewModelScope.launch {
+            block().onFailure { cause ->
+                val reason = (cause as? AppException)?.error ?: AppError.Unexpected
+                message.value = TasksMessage.OperationFailed(action, reason)
+            }
+        }
+    }
+
+    private fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        viewModelScope.launch { settingsRepository.update(transform) }
+    }
+
+    private companion object {
+        /** 画面の作り直しでは購読を続け、離れたら止める */
+        val STOP_TIMEOUT = 5.seconds
+    }
+}
+
+private data class RefreshState(
+    val running: RefreshTrigger? = null,
+    /** 起動か日付の変更の後に、取得できた */
+    val upToDate: Boolean = false,
+    /** 最後の取得が失敗した */
+    val failed: Boolean = false,
+)
+
+private fun toUiState(
+    settings: AppSettings,
+    snapshot: TaskSnapshot?,
+    date: DeviceDate,
+    refresh: RefreshState,
+    message: TasksMessage?,
+): TasksUiState {
+    if (snapshot == null) {
+        val tabs = tabsWithoutTasks(settings)
+        return if (refresh.failed) TasksUiState.Failed(tabs) else TasksUiState.Loading(tabs)
+    }
+    return TasksUiState.Content(
+        tabs = tabsOf(settings, snapshot, date),
+        today = date.today,
+        staleSince = snapshot.fetchedAt.toLocalDateTime(date.timeZone).takeUnless { refresh.upToDate },
+        truncated = snapshot.truncated,
+        refreshing = refresh.running,
+        message = message,
+    )
+}
