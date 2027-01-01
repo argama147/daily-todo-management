@@ -13,6 +13,7 @@ import com.argama147.todo.shared.model.AppSettings
 import com.argama147.todo.shared.model.DueCategory
 import com.argama147.todo.shared.model.ListSortOrder
 import com.argama147.todo.shared.model.Task
+import com.argama147.todo.shared.model.TaskEdit
 import com.argama147.todo.shared.model.TaskFilterSet
 import com.argama147.todo.shared.model.TaskFilterSets
 import com.argama147.todo.shared.model.TaskList
@@ -338,6 +339,34 @@ class TasksViewModelTest {
 
         assertEquals(
             TasksMessage.OperationFailed(TaskAction.REOPEN, AppError.Network),
+            content(viewModel).message,
+        )
+    }
+
+    /** 詳細から持ち帰った文字は、一覧が送る。成功したら通知は出さない */
+    @Test
+    fun submittedEdit_isSentByList() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onEditSubmitted(milk.id, TaskEdit.Title("牛乳を買う"))
+
+        assertEquals(
+            listOf(TaskCall.Edit(milk.id, TaskEdit.Title("牛乳を買う"))),
+            tasks.calls.filterIsInstance<TaskCall.Edit>(),
+        )
+        assertNull(content(viewModel).message)
+    }
+
+    /** 送れなかったら、入力した文字を持った通知を出し、「入力に戻る」で開き直せる */
+    @Test
+    fun submittedEditFailure_keepsTextInMessage() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Network
+
+        viewModel.onEditSubmitted(milk.id, TaskEdit.Notes("2本"))
+
+        assertEquals(
+            TasksMessage.EditFailed(milk.id, "milk", TaskEdit.Notes("2本"), AppError.Network),
             content(viewModel).message,
         )
     }
