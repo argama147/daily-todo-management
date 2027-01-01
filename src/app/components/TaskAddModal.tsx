@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 
 type Props = {
   isOpen: boolean;
@@ -17,17 +17,26 @@ export default function TaskAddModal({ isOpen, onClose, onAdd, taskLists, filter
   const [dueDate, setDueDate] = useState("");
   const [dueTime, setDueTime] = useState("");
 
-  // モーダルが開かれた時にリセット
-  useEffect(() => {
+  const availableLists = filteredTaskLists || taskLists;
+
+  // モーダルが開かれた時にリセット。
+  // effect ではなく描画中に前回の isOpen と比べて更新する（React 推奨の「props の変化で state を調整する」形）
+  const [prevIsOpen, setPrevIsOpen] = useState(false);
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
     if (isOpen) {
-      const availableLists = filteredTaskLists || taskLists;
       setListId(availableLists.length > 0 ? availableLists[0].id : "");
       setTitle("");
       setNotes("");
       setDueDate("");
       setDueTime("");
     }
-  }, [isOpen, taskLists, filteredTaskLists]);
+  }
+
+  // 選んでいる種別が一覧にない（開いた後に一覧が読み込まれた、絞り込みが変わった）ときは先頭の種別を使う
+  const selectedListId = availableLists.some((list) => list.id === listId)
+    ? listId
+    : availableLists.length > 0 ? availableLists[0].id : "";
 
   if (!isOpen) return null;
 
@@ -37,7 +46,7 @@ export default function TaskAddModal({ isOpen, onClose, onAdd, taskLists, filter
       return;
     }
 
-    if (!listId) {
+    if (!selectedListId) {
       alert("タスク種別を選択してください");
       return;
     }
@@ -56,7 +65,7 @@ export default function TaskAddModal({ isOpen, onClose, onAdd, taskLists, filter
     // モーダルを即座に閉じ、追加処理はバックグラウンドで継続
     // （エラーは親コンポーネントの setError で処理される）
     onClose();
-    void onAdd(listId, title.trim(), notes.trim(), isoDate).catch(() => {});
+    void onAdd(selectedListId, title.trim(), notes.trim(), isoDate).catch(() => {});
   };
 
   return (
@@ -83,11 +92,11 @@ export default function TaskAddModal({ isOpen, onClose, onAdd, taskLists, filter
             </label>
             <select
               id="task-list"
-              value={listId}
+              value={selectedListId}
               onChange={(e) => setListId(e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900"
             >
-              {(filteredTaskLists || taskLists).map((list) => (
+              {availableLists.map((list) => (
                 <option key={list.id} value={list.id}>
                   {list.title}
                 </option>

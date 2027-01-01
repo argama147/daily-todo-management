@@ -32,6 +32,42 @@ type Props = {
   user?: User;
 };
 
+/**
+ * タスクリスト一覧を取得する。state は更新せず、失敗時は null を返す。
+ */
+async function loadTaskLists(): Promise<{ id: string; title: string }[] | null> {
+  try {
+    const res = await fetch("/api/tasks/lists");
+    if (!res.ok) throw new Error("タスクリストの取得に失敗しました");
+
+    const data = await res.json();
+    return data.lists || [];
+  } catch (e) {
+    console.error("Error fetching task lists:", e);
+    return null;
+  }
+}
+
+/**
+ * キューの処理を同時実行数 limit 件まで進める。1件終わるたびに自分を呼び直して次を取り出す。
+ * コンポーネントの中で useCallback が自分自身を呼ぶと react-hooks/immutability に反するため、外に置く。
+ */
+function pumpQueue(
+  queue: Array<() => Promise<void>>,
+  active: { current: number },
+  limit: number
+): void {
+  while (active.current < limit && queue.length > 0) {
+    const op = queue.shift();
+    if (!op) break;
+    active.current++;
+    op().finally(() => {
+      active.current--;
+      pumpQueue(queue, active, limit);
+    });
+  }
+}
+
 export default function TaskList({ initialTasks, initialExpiredTasks, initialCompletedTasks, initialTomorrowTasks, initialDayAfterTomorrowTasks, initialFutureTasks, user }: Props) {
   const [incompleteTasks, setIncompleteTasks] = useState<Task[]>(initialTasks);
   const [expiredTasks, setExpiredTasks] = useState<Task[]>(initialExpiredTasks);
@@ -92,18 +128,7 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
   const dragQueueRef = useRef<Array<() => Promise<void>>>([]);
   const dragActiveRef = useRef(0);
   const pumpDragQueue = useCallback(() => {
-    while (
-      dragActiveRef.current < DRAG_CONCURRENCY &&
-      dragQueueRef.current.length > 0
-    ) {
-      const op = dragQueueRef.current.shift();
-      if (!op) break;
-      dragActiveRef.current++;
-      op().finally(() => {
-        dragActiveRef.current--;
-        pumpDragQueue();
-      });
-    }
+    pumpQueue(dragQueueRef.current, dragActiveRef, DRAG_CONCURRENCY);
   }, []);
   const enqueueDragOp = useCallback(
     (op: () => Promise<void>) => {
@@ -151,7 +176,8 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
   // タスク詳細表示関連の状態
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [detailPosition, setDetailPosition] = useState<{ x: number; y: number } | null>(null);
-  const [longPressTimer, setLongPressTimer] = useState<NodeJS.Timeout | null>(null);
+  // 長押し判定のタイマー。画面の表示には使わないので state ではなく ref で持つ
+  const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
   
   // タブの順序定義
   const tabOrder: TabKey[] = ["expired", "today", "tomorrow", "dayAfterTomorrow", "completed", "withinWeek", "withinMonth", "longTerm", "noDeadline"];
@@ -159,6 +185,9 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
   // 設定の読み込み
   useEffect(() => {
     const loadedSettings = getSettings();
+    // localStorage はサーバー描画（SSR）では読めないため、ハイドレーション後の effect で読み込んで反映する。
+    // 描画結果がサーバーとずれないよう、ここでは effect 内の setState を例外として許可している。
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSettings(loadedSettings);
     setSelectedFilterSetId(loadedSettings.selectedFilterSetId);
   }, []);
@@ -176,6 +205,9 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
     }
 
     saveSettings(imported);
+    // localStorage はサーバー描画（SSR）では読めないため、ハイドレーション後の effect で読み込んで反映する。
+    // 描画結果がサーバーとずれないよう、ここでは effect 内の setState を例外として許可している。
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSettings(imported);
     setSelectedFilterSetId(imported.selectedFilterSetId);
     window.history.replaceState({}, "", window.location.pathname);
@@ -195,6 +227,9 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
       ...futureTasks.noDeadline,
     ];
     updateCategoriesFromTasks(allTasks);
+    // タスクに新しい種別があれば localStorage の設定に追加し、その結果を読み直して反映する。
+    // localStorage はサーバー描画（SSR）では読めないため、effect 内の setState を例外として許可している。
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSettings(getSettings());
   }, [incompleteTasks, expiredTasks, completedTasks, tomorrowTasks, dayAfterTomorrowTasks, futureTasks]);
 
@@ -908,23 +943,18 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
     }
   };
 
-  // タスクリスト取得
+  // タスクリストを取得して state に反映する（設定画面にも渡すので参照を固定する）
   const fetchTaskLists = useCallback(async () => {
-    try {
-      const res = await fetch("/api/tasks/lists");
-      if (!res.ok) throw new Error("タスクリストの取得に失敗しました");
-      
-      const data = await res.json();
-      setTaskLists(data.lists || []);
-    } catch (e) {
-      console.error("Error fetching task lists:", e);
-    }
+    const lists = await loadTaskLists();
+    if (lists) setTaskLists(lists);
   }, []);
 
-  // 初回読み込み時にタスクリストも取得
+  // 初回読み込み時にタスクリストも取得（state の更新は応答を受けたコールバックの中で行う）
   useEffect(() => {
-    fetchTaskLists();
-  }, [fetchTaskLists]);
+    void loadTaskLists().then((lists) => {
+      if (lists) setTaskLists(lists);
+    });
+  }, []);
 
   // 編集中の全状態をクリアする関数
   const clearAllEditingStates = useCallback(() => {
@@ -937,9 +967,9 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
     setShowLogoutConfirm(false);
     setSelectedTask(null);
     setDetailPosition(null);
-    if (longPressTimer) {
-      clearTimeout(longPressTimer);
-      setLongPressTimer(null);
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
     }
     setIsSwiping(false);
     setIsDragging(false);
@@ -949,7 +979,9 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
     setDraggedTask(null);
     setDraggedFrom(null);
     setDragOverTarget(null);
-  }, [longPressTimer]);
+    // 依存配列の setter は変化しない（React が同じ関数を返す）。
+    // React Compiler の依存推論と揃えるために明示している
+  }, [setEditingTask, setShowAddTaskModal, setShowSettings, setShowHistoryModal, setShowLogoutConfirm]);
 
   // 日付変更検出時の処理
   const handleDateChange = useCallback(() => {
@@ -959,8 +991,8 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
     setShowDateChangePopup(true);
   }, [clearAllEditingStates]);
 
-  // 日付変更ポップアップのOK処理
-  const handleDateChangeConfirm = useCallback(async () => {
+  // 日付変更ポップアップのOK処理（ボタンの onClick だけで使うのでメモ化しない）
+  const handleDateChangeConfirm = async () => {
     setIsDateChangeUpdating(true);
     try {
       // タスクリストとタスクリスト一覧を更新
@@ -972,7 +1004,7 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
       setIsDateChangeUpdating(false);
       setShowDateChangePopup(false);
     }
-  }, [fetchTasks, fetchTaskLists]);
+  };
 
   // ドラッグ&ドロップ — 移動可否マトリクス
   const ALLOWED_DROPS: Partial<Record<TabKey, TabKey[]>> = {
@@ -1001,10 +1033,18 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
     return d.toISOString().slice(0, 10) + "T00:00:00.000Z";
   };
 
+  // イベント処理用: state の反映を待たずに判定できるよう ref を優先して見る
   const isDropAllowed = (target: TabKey) => {
     const from = draggedFromRef.current ?? draggedFrom;
     if (!from) return false;
     return (ALLOWED_DROPS[from] ?? []).includes(target);
+  };
+
+  // 描画用: 描画中は ref を読めないため state だけで判定する。
+  // ハイライトは dragOver の後（= draggedFrom の state が反映された後）に出るので、結果は isDropAllowed と同じ
+  const isDropHighlightAllowed = (target: TabKey) => {
+    if (!draggedFrom) return false;
+    return (ALLOWED_DROPS[draggedFrom] ?? []).includes(target);
   };
 
   const handleDragStart = (e: React.DragEvent, task: Task, fromTab: TabKey) => {
@@ -1230,20 +1270,20 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
       handleTaskLongPress(task);
     }, 500); // 500ms長押しで詳細表示
 
-    setLongPressTimer(timer);
+    longPressTimerRef.current = timer;
   };
 
   const handleTaskTouchEnd = () => {
-    if (longPressTimer) {
-      clearTimeout(longPressTimer);
-      setLongPressTimer(null);
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
     }
   };
 
   const handleTaskTouchMove = () => {
-    if (longPressTimer) {
-      clearTimeout(longPressTimer);
-      setLongPressTimer(null);
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
     }
   };
 
@@ -1269,10 +1309,7 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
     setIsDragging(true);
     setDragStart({ x: e.clientX, y: e.clientY });
     setScrollStart({ left: container.scrollLeft, top: container.scrollTop });
-
-    // カーソルを掴み状態に変更
-    document.body.style.cursor = 'grabbing';
-    document.body.style.userSelect = 'none';
+    // カーソルの見た目は isDragging を見る effect（下）で切り替える
 
     e.preventDefault();
   };
@@ -1298,11 +1335,20 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
     
     setIsDragging(false);
     setDragStart(null);
-    
-    // カーソルを元に戻す
-    document.body.style.cursor = '';
-    document.body.style.userSelect = '';
+    // カーソルは isDragging を見る effect の後片付けで元に戻る
   };
+
+  // ドラッグスクロール中だけカーソルを掴み状態にし、テキスト選択を止める。
+  // ドラッグが終わったとき（日付変更などで状態がまとめて消えたときも含む）と画面を離れたときに元へ戻す
+  useEffect(() => {
+    if (!isDragging) return;
+    document.body.style.cursor = 'grabbing';
+    document.body.style.userSelect = 'none';
+    return () => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+  }, [isDragging]);
 
   const handleMouseLeave = () => {
     if (isDragging) {
@@ -1872,7 +1918,7 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
                 onDragOver={(e) => handleDragOver(e, "completed")}
                 onDrop={(e) => handleDrop(e, "completed")}
                 onDragLeave={handleDragLeave}
-                className={dragOverTarget === "completed" && isDropAllowed("completed") ? "ring-2 ring-green-400 rounded-lg" : ""}
+                className={dragOverTarget === "completed" && isDropHighlightAllowed("completed") ? "ring-2 ring-green-400 rounded-lg" : ""}
               >
                 <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">
                   完了したタスク{" "}
@@ -1904,7 +1950,7 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
                 onDragOver={(e) => handleDragOver(e, "today")}
                 onDrop={(e) => handleDrop(e, "today")}
                 onDragLeave={handleDragLeave}
-                className={dragOverTarget === "today" && isDropAllowed("today") ? "ring-2 ring-gray-400 rounded-lg" : ""}
+                className={dragOverTarget === "today" && isDropHighlightAllowed("today") ? "ring-2 ring-gray-400 rounded-lg" : ""}
               >
                 <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">
                   本日の未完了タスク{" "}
@@ -1943,7 +1989,7 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
                 onDragOver={(e) => handleDragOver(e, "tomorrow")}
                 onDrop={(e) => handleDrop(e, "tomorrow")}
                 onDragLeave={handleDragLeave}
-                className={dragOverTarget === "tomorrow" && isDropAllowed("tomorrow") ? "ring-2 ring-orange-400 rounded-lg" : ""}
+                className={dragOverTarget === "tomorrow" && isDropHighlightAllowed("tomorrow") ? "ring-2 ring-orange-400 rounded-lg" : ""}
               >
                 <h2 className="text-sm font-semibold text-orange-600 uppercase tracking-wide mb-3">
                   明日のタスク{" "}
@@ -1977,7 +2023,7 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
                 onDragOver={(e) => handleDragOver(e, "dayAfterTomorrow")}
                 onDrop={(e) => handleDrop(e, "dayAfterTomorrow")}
                 onDragLeave={handleDragLeave}
-                className={dragOverTarget === "dayAfterTomorrow" && isDropAllowed("dayAfterTomorrow") ? "ring-2 ring-amber-400 rounded-lg" : ""}
+                className={dragOverTarget === "dayAfterTomorrow" && isDropHighlightAllowed("dayAfterTomorrow") ? "ring-2 ring-amber-400 rounded-lg" : ""}
               >
                 <h2 className="text-sm font-semibold text-amber-600 uppercase tracking-wide mb-3">
                   明後日のタスク{" "}
@@ -2011,7 +2057,7 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
                 onDragOver={(e) => handleDragOver(e, "withinWeek")}
                 onDrop={(e) => handleDrop(e, "withinWeek")}
                 onDragLeave={handleDragLeave}
-                className={dragOverTarget === "withinWeek" && isDropAllowed("withinWeek") ? "ring-2 ring-blue-400 rounded-lg" : ""}
+                className={dragOverTarget === "withinWeek" && isDropHighlightAllowed("withinWeek") ? "ring-2 ring-blue-400 rounded-lg" : ""}
               >
                 <h2 className="text-sm font-semibold text-blue-600 uppercase tracking-wide mb-3">
                   一週間以内{" "}
@@ -2045,7 +2091,7 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
                 onDragOver={(e) => handleDragOver(e, "withinMonth")}
                 onDrop={(e) => handleDrop(e, "withinMonth")}
                 onDragLeave={handleDragLeave}
-                className={dragOverTarget === "withinMonth" && isDropAllowed("withinMonth") ? "ring-2 ring-orange-400 rounded-lg" : ""}
+                className={dragOverTarget === "withinMonth" && isDropHighlightAllowed("withinMonth") ? "ring-2 ring-orange-400 rounded-lg" : ""}
               >
                 <h2 className="text-sm font-semibold text-orange-600 uppercase tracking-wide mb-3">
                   一ヶ月以内{" "}
@@ -2079,7 +2125,7 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
                 onDragOver={(e) => handleDragOver(e, "longTerm")}
                 onDrop={(e) => handleDrop(e, "longTerm")}
                 onDragLeave={handleDragLeave}
-                className={dragOverTarget === "longTerm" && isDropAllowed("longTerm") ? "ring-2 ring-purple-400 rounded-lg" : ""}
+                className={dragOverTarget === "longTerm" && isDropHighlightAllowed("longTerm") ? "ring-2 ring-purple-400 rounded-lg" : ""}
               >
                 <h2 className="text-sm font-semibold text-purple-600 uppercase tracking-wide mb-3">
                   一ヶ月以上先{" "}
@@ -2113,7 +2159,7 @@ export default function TaskList({ initialTasks, initialExpiredTasks, initialCom
                 onDragOver={(e) => handleDragOver(e, "noDeadline")}
                 onDrop={(e) => handleDrop(e, "noDeadline")}
                 onDragLeave={handleDragLeave}
-                className={dragOverTarget === "noDeadline" && isDropAllowed("noDeadline") ? "ring-2 ring-gray-400 rounded-lg" : ""}
+                className={dragOverTarget === "noDeadline" && isDropHighlightAllowed("noDeadline") ? "ring-2 ring-gray-400 rounded-lg" : ""}
               >
                 <h2 className="text-sm font-semibold text-gray-600 uppercase tracking-wide mb-3">
                   期限なし{" "}

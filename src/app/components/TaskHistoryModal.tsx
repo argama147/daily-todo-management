@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { 
   getTaskHistory, 
   getOperationDisplayName, 
@@ -20,12 +20,16 @@ export default function TaskHistoryModal({ isOpen, onClose, onUndo }: Props) {
   const [undoing, setUndoing] = useState<Set<string>>(new Set());
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  useEffect(() => {
+  // モーダルが開いた瞬間に履歴を読み直す。
+  // effect ではなく描画中に前回の isOpen と比べて更新する（React 推奨の「props の変化で state を調整する」形）
+  const [prevIsOpen, setPrevIsOpen] = useState(false);
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
     if (isOpen) {
       setHistory(getTaskHistory());
       setErrorMessage(null);
     }
-  }, [isOpen]);
+  }
 
   const handleUndo = async (historyItem: TaskHistoryItem) => {
     if (!canUndoOperation(historyItem)) {

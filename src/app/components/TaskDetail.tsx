@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useRef, useEffect } from "react";
 import type { Task } from "@/lib/tasks";
 import { renderTextWithLinks } from "@/lib/linkify";
 
@@ -13,16 +13,9 @@ type TaskDetailProps = {
 };
 
 export default function TaskDetail({ task, isVisible, position, onClose, isMobile = false }: TaskDetailProps) {
-  const [showDetail, setShowDetail] = useState(false);
+  // 表示するかどうかは props から決まるため、state にせず毎回計算する
+  const showDetail = isVisible && !!task.notes;
   const detailRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (isVisible && task.notes) {
-      setShowDetail(true);
-    } else {
-      setShowDetail(false);
-    }
-  }, [isVisible, task.notes]);
 
   // クリック外しで閉じる
   useEffect(() => {
