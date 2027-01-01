@@ -108,8 +108,12 @@ internal fun TextEditor(
                     hadFocus = it.isFocused
                 },
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.weight(1f)) { FieldStatusText(edit.status) }
+        FieldStatusText(edit.status)
+        Row(
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             TextButton(onClick = actions.cancel, enabled = edit.status != FieldStatus.Saving) {
                 Text(stringResource(R.string.detail_cancel))
             }
