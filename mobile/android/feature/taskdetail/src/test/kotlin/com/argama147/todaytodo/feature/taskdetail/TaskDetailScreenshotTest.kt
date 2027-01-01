@@ -1,6 +1,13 @@
 package com.argama147.todaytodo.feature.taskdetail
 
+import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
 import com.argama147.todaytodo.core.designsystem.TodoTheme
 import com.argama147.todaytodo.core.testing.testTask
 import com.argama147.todaytodo.feature.taskdetail.TaskDetailUiState.Content
@@ -11,6 +18,7 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -18,6 +26,9 @@ import org.robolectric.RobolectricTestRunner
 /** 詳細画面の見た目を、ライトとダークで確かめる。 */
 @RunWith(RobolectricTestRunner::class)
 class TaskDetailScreenshotTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
     private val today = LocalDate(2026, 12, 29)
 
     private val cleaning = testTask("cleaning", title = "大掃除", due = today).copy(
@@ -126,18 +137,33 @@ class TaskDetailScreenshotTest {
         retained = retained,
     )
 
+    /**
+     * ライトとダークを撮る。入力欄のカーソルの点滅が撮る時刻で変わらないよう、
+     * 時計を止めて、決まった数のフレームだけ進めてから撮る
+     */
     private fun capture(name: String, state: Content, datePickerOpen: Boolean = false) {
-        for (dark in listOf(false, true)) {
-            captureRoboImage(
-                "${name}_${if (dark) "dark" else "light"}.png",
-                roborazziOptions = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.5)),
-            ) {
-                TodoTheme(darkTheme = dark, dynamicColor = false) {
-                    Surface {
-                        TaskDetailScreen(state, TaskDetailActions(), datePickerInitiallyOpen = datePickerOpen)
-                    }
+        var dark by mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            TodoTheme(darkTheme = dark, dynamicColor = false) {
+                Surface {
+                    TaskDetailScreen(state, TaskDetailActions(), datePickerInitiallyOpen = datePickerOpen)
                 }
             }
         }
+        for (isDark in listOf(false, true)) {
+            dark = isDark
+            Snapshot.sendApplyNotifications()
+            // 色の切り替えの動きが終わるまで進める
+            compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
+            compose.onRoot().captureRoboImage(
+                "${name}_${if (isDark) "dark" else "light"}.png",
+                roborazziOptions = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.5)),
+            )
+        }
+    }
+
+    private companion object {
+        const val SETTLE_MILLIS = 400L
     }
 }

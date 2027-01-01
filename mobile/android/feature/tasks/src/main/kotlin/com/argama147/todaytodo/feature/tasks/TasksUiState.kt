@@ -113,11 +113,14 @@ sealed interface TasksMessage {
      */
     data class Reopened(val taskId: TaskId, val title: String, val destination: DueCategory?) : TasksMessage
 
-    /** 詳細から戻るときに送った文字が、保存できなかった。「入力に戻る」で、入力した文字のまま詳細を開き直す */
+    /**
+     * 詳細から戻るときに送った文字が、保存できなかった。「入力に戻る」で、入力した文字のまま詳細を開き直す。
+     * タイトルとメモの両方が失敗したときは、1つにまとめて [edits] に両方を持つ
+     */
     data class EditFailed(
         val taskId: TaskId,
         val title: String,
-        val edit: TaskEdit,
+        val edits: List<TaskEdit>,
         val reason: AppError,
     ) : TasksMessage
 

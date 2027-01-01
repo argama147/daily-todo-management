@@ -15,9 +15,9 @@ internal sealed interface Screen {
         override val key = "tasks"
     }
 
-    /** タスクの詳細。[draft] は「入力に戻る」で開き直すときの、入力した文字 */
-    data class Detail(val taskId: String, val draft: DetailDraft? = null) : Screen {
-        override val key = "detail:$taskId:${draft?.field}:${draft?.text}"
+    /** タスクの詳細。[drafts] は「入力に戻る」で開き直すときの、入力した文字（欄ごと） */
+    data class Detail(val taskId: String, val drafts: List<DetailDraft> = emptyList()) : Screen {
+        override val key = "detail:$taskId:" + drafts.joinToString(":") { "${it.field}:${it.text}" }
     }
 }
 
@@ -32,17 +32,16 @@ private const val DETAIL = "detail"
 
 private fun Screen.encode(): List<String> = when (this) {
     Screen.Tasks -> listOf(TASKS)
-    is Screen.Detail -> listOf(DETAIL, taskId, draft?.field?.name.orEmpty(), draft?.text.orEmpty())
+
+    // 詳細の印、タスク、そのあとに欄と文字を1組ずつ並べる
+    is Screen.Detail -> listOf(DETAIL, taskId) + drafts.flatMap { listOf(it.field.name, it.text) }
 }
 
 private fun decodeScreen(saved: List<String>): Screen = when (saved.first()) {
-    DETAIL -> {
-        val (_, taskId, field, text) = saved
-        Screen.Detail(
-            taskId,
-            draft = field.takeIf { it.isNotEmpty() }?.let { DetailDraft(TextField.valueOf(it), text) },
-        )
-    }
+    DETAIL -> Screen.Detail(
+        taskId = saved[1],
+        drafts = saved.drop(2).chunked(2).map { (field, text) -> DetailDraft(TextField.valueOf(field), text) },
+    )
 
     else -> Screen.Tasks
 }

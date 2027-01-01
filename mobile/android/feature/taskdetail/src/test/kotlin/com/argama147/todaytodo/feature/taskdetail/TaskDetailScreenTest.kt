@@ -1,6 +1,8 @@
 package com.argama147.todaytodo.feature.taskdetail
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -75,6 +77,23 @@ class TaskDetailScreenTest {
         assertEquals(listOf(TaskEdit.Title("大掃除の続き")), edits.map { it.edit })
     }
 
+    /** 上限に達した後に打っても、文字は増えない。画面の文字と、保存する文字が食い違わない（S1） */
+    @Test
+    fun typingAfterLimit_doesNotGrowText() {
+        show()
+
+        compose.onNodeWithText("窓と換気扇").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("あ".repeat(NOTES_MAX_LENGTH))
+        compose.onNode(hasSetTextAction()).performTextInput("い")
+        compose.waitForIdle()
+
+        // 画面に出ている文字が上限で止まり、超えた分の「い」は入らない。保存する文字も同じ決まりで整える
+        val shown = compose.onNode(hasSetTextAction()).fetchSemanticsNode()
+            .config[SemanticsProperties.EditableText].text
+        assertEquals(NOTES_MAX_LENGTH, shown.length)
+        assertEquals(false, shown.contains("い"))
+    }
+
     /** 「やめる」では、何も送らずに元の文字に戻る */
     @Test
     fun cancelButton_sendsNothing() {
@@ -130,13 +149,18 @@ class TaskDetailScreenTest {
     private fun show() {
         val viewModel = TaskDetailViewModel(
             taskId = "cleaning",
-            initialDraft = null,
+            initialDrafts = emptyList(),
             repository = repository,
             dateSource = { DetailDate(today, TimeZone.UTC) },
         )
         compose.setContent {
             TodoTheme(dynamicColor = false) {
-                TaskDetailRoute(taskId = "cleaning", draft = null, onClose = { closes += it }, viewModel = viewModel)
+                TaskDetailRoute(
+                    taskId = "cleaning",
+                    drafts = emptyList(),
+                    onClose = { closes += it },
+                    viewModel = viewModel,
+                )
             }
         }
     }

@@ -45,7 +45,9 @@ internal fun TodoApp() {
                 Screen.Tasks -> NavEntry(screen, contentKey = screen.key) {
                     TasksRoute(
                         onOpenTask = { backStack.add(Screen.Detail(it.value)) },
-                        onReopenDetail = { taskId, edit -> backStack.add(Screen.Detail(taskId.value, edit.toDraft())) },
+                        onReopenDetail = { taskId, edits ->
+                            backStack.add(Screen.Detail(taskId.value, edits.mapNotNull(TaskEdit::toDraft)))
+                        },
                         commands = commandFlow,
                     )
                 }
@@ -53,7 +55,7 @@ internal fun TodoApp() {
                 is Screen.Detail -> NavEntry(screen, contentKey = screen.key) {
                     TaskDetailRoute(
                         taskId = screen.taskId,
-                        draft = screen.draft,
+                        drafts = screen.drafts,
                         onClose = { result ->
                             commands.sendAll(TaskId(screen.taskId), result)
                             backStack.remove(screen)

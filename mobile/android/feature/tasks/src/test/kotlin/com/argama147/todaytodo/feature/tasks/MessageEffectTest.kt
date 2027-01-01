@@ -130,7 +130,7 @@ class MessageEffectTest {
     @Test
     fun editFailed_offersBackToInput() {
         val edit = TaskEdit.Title("牛乳と卵を買う（2本）")
-        show(TasksMessage.EditFailed(TaskId("milk"), "牛乳と卵を買う", edit, AppError.Network))
+        show(TasksMessage.EditFailed(TaskId("milk"), "牛乳と卵を買う", listOf(edit), AppError.Network))
 
         compose.onNodeWithText("「牛乳と卵を買う」を保存できませんでした。電波の届くところで、もう一度試してください").assertIsDisplayed()
         compose.onNodeWithText("入力に戻る").performClick()
@@ -151,7 +151,7 @@ class MessageEffectTest {
         val actions = TasksActions(
             undoCompleted = { id -> calls += "undoCompleted ${id.value}" },
             messageShown = { calls += "messageShown" },
-            reopenDetail = { id, edit -> calls += "reopenDetail ${id.value} $edit" },
+            reopenDetail = { id, edits -> calls += "reopenDetail ${id.value} ${edits.single()}" },
         )
         compose.mainClock.autoAdvance = false
         compose.setContent {

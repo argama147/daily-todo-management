@@ -37,10 +37,13 @@ class TaskDetailViewModelTest {
 
     /** 入力中の文字と保存の様子は、タスクを開いた画面が持つ */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun TestScope.viewModel(draft: DetailDraft? = null, id: String = "cleaning"): TaskDetailViewModel {
+    private fun TestScope.viewModel(
+        drafts: List<DetailDraft> = emptyList(),
+        id: String = "cleaning",
+    ): TaskDetailViewModel {
         val viewModel = TaskDetailViewModel(
             taskId = id,
-            initialDraft = draft,
+            initialDrafts = drafts,
             repository = repository,
             dateSource = { DetailDate(today, TimeZone.UTC) },
         )
@@ -410,11 +413,32 @@ class TaskDetailViewModelTest {
     /** 「入力に戻る」で開き直すと、入力した文字がそのまま入っている */
     @Test
     fun draft_restoresEditedText() = runTest {
-        val viewModel = viewModel(draft = DetailDraft(TextField.TITLE, "年末の大掃除"))
+        val viewModel = viewModel(drafts = listOf(DetailDraft(TextField.TITLE, "年末の大掃除")))
 
         val edit = viewModel.content().editing
         assertEquals("年末の大掃除", edit?.text)
         assertEquals("大掃除", edit?.original)
         assertInstanceOf(FieldStatus.Idle::class.java, edit?.status)
+    }
+
+    /** 2つの欄の文字を渡して開き直すと、1つ目は入力中、もう1つは残した欄になる。戻るとどちらも持ち帰る */
+    @Test
+    fun drafts_restoreEditingAndRetained() = runTest {
+        val viewModel = viewModel(
+            drafts = listOf(DetailDraft(TextField.TITLE, "年末の大掃除"), DetailDraft(TextField.NOTES, "窓と床")),
+        )
+
+        val content = viewModel.content()
+        assertEquals("年末の大掃除", content.editing?.text)
+        assertEquals(listOf("窓と床"), content.retained.map { it.text })
+        assertEquals(TextField.NOTES, content.retained.single().field)
+        assertEquals("窓と換気扇", content.retained.single().original)
+
+        viewModel.onBack()
+
+        assertEquals(
+            listOf(TaskEdit.Title("年末の大掃除"), TaskEdit.Notes("窓と床")),
+            viewModel.closes.first().pendingEdits,
+        )
     }
 }

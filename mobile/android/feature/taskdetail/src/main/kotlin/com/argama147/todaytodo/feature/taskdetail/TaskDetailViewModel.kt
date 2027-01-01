@@ -42,21 +42,23 @@ import kotlin.time.Duration.Companion.seconds
 @HiltViewModel(assistedFactory = TaskDetailViewModel.Factory::class)
 class TaskDetailViewModel @AssistedInject constructor(
     @Assisted taskId: String,
-    @Assisted initialDraft: DetailDraft?,
+    @Assisted initialDrafts: List<DetailDraft>,
     private val repository: TaskRepository,
     private val dateSource: DetailDateSource,
 ) : ViewModel() {
     @AssistedFactory
     interface Factory {
-        fun create(taskId: String, initialDraft: DetailDraft?): TaskDetailViewModel
+        fun create(taskId: String, initialDrafts: List<DetailDraft>): TaskDetailViewModel
     }
 
     private val taskId = TaskId(taskId)
     private val date = MutableStateFlow(dateSource.current())
-    private val editing = MutableStateFlow(initialDraft?.let(::startFromDraft))
+
+    // 「入力に戻る」で開き直したとき、1つ目は入力中、残りは残した欄にする（2つの欄の文字が失敗したとき）
+    private val editing = MutableStateFlow(initialDrafts.firstOrNull()?.let(::startFromDraft))
 
     /** 保存に失敗して、別の欄へ移った後も残している欄（S1）。入力した文字と理由を出したままにする */
-    private val retained = MutableStateFlow<List<TextEdit>>(emptyList())
+    private val retained = MutableStateFlow(initialDrafts.drop(1).map(::startFromDraft))
     private val edits = combine(editing, retained, ::Edits)
     private val dueStatus = MutableStateFlow<FieldStatus>(FieldStatus.Idle)
     private val completionStatus = MutableStateFlow<FieldStatus>(FieldStatus.Idle)

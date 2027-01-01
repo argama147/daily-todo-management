@@ -367,7 +367,7 @@ class TasksViewModelTest {
         viewModel.onEditSubmitted(milk.id, TaskEdit.Notes("2本"))
 
         assertEquals(
-            TasksMessage.EditFailed(milk.id, "milk", TaskEdit.Notes("2本"), AppError.Network),
+            TasksMessage.EditFailed(milk.id, "milk", listOf(TaskEdit.Notes("2本")), AppError.Network),
             content(viewModel).message,
         )
     }
@@ -383,10 +383,78 @@ class TasksViewModelTest {
         outcome.complete(Result.failure(AppException(AppError.Network)))
 
         assertEquals(
-            TasksMessage.EditFailed(milk.id, "milk", TaskEdit.Title("牛乳を買う"), AppError.Network),
+            TasksMessage.EditFailed(milk.id, "milk", listOf(TaskEdit.Title("牛乳を買う")), AppError.Network),
             content(viewModel).message,
         )
         assertEquals(emptyList<TaskCall>(), tasks.calls.filterIsInstance<TaskCall.Edit>())
+    }
+
+    /** タイトルとメモの保存が両方とも失敗したら、通知は1つにまとめ、2つの欄の文字を持つ */
+    @Test
+    fun twoEditFailures_areMergedIntoOneMessage() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Network
+
+        viewModel.onEditSubmitted(milk.id, TaskEdit.Title("牛乳を買う"))
+        viewModel.onEditSubmitted(milk.id, TaskEdit.Notes("2本"))
+
+        assertEquals(
+            TasksMessage.EditFailed(
+                milk.id,
+                "milk",
+                listOf(TaskEdit.Title("牛乳を買う"), TaskEdit.Notes("2本")),
+                AppError.Network,
+            ),
+            content(viewModel).message,
+        )
+        // 閉じたら、待っている通知はない
+        viewModel.onMessageShown()
+        assertNull(content(viewModel).message)
+    }
+
+    /** 文字の保存と完了が両方とも失敗したら、文字の通知を先に出し、閉じた後に完了の失敗を伝える */
+    @Test
+    fun editAndCompleteFailures_showEditFirstThenCompletion() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Network
+
+        viewModel.onEditSubmitted(milk.id, TaskEdit.Notes("2本"))
+        viewModel.onCompletedChanged(milk.id, completed = true)
+
+        val editFailed = TasksMessage.EditFailed(milk.id, "milk", listOf(TaskEdit.Notes("2本")), AppError.Network)
+        assertEquals(editFailed, content(viewModel).message)
+        viewModel.onMessageShown()
+        assertEquals(TasksMessage.OperationFailed(TaskAction.COMPLETE, AppError.Network), content(viewModel).message)
+    }
+
+    /** 完了の失敗が先に届いても、文字の通知が先に出る */
+    @Test
+    fun completeFailureFirst_stillShowsEditFirst() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Network
+
+        viewModel.onCompletedChanged(milk.id, completed = true)
+        viewModel.onEditSubmitted(milk.id, TaskEdit.Notes("2本"))
+
+        assertEquals(
+            TasksMessage.EditFailed(milk.id, "milk", listOf(TaskEdit.Notes("2本")), AppError.Network),
+            content(viewModel).message,
+        )
+    }
+
+    /** 更新の失敗など、ほかの通知では、文字を持った通知を上書きしない */
+    @Test
+    fun otherMessage_doesNotOverwriteEditFailed() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Network
+        viewModel.onEditSubmitted(milk.id, TaskEdit.Title("牛乳を買う"))
+
+        viewModel.onCompletedChanged(seeds.id, completed = true)
+
+        assertEquals(
+            TasksMessage.EditFailed(milk.id, "milk", listOf(TaskEdit.Title("牛乳を買う")), AppError.Network),
+            content(viewModel).message,
+        )
     }
 
     /** 送っていた保存が成功したら、通知は出さない */

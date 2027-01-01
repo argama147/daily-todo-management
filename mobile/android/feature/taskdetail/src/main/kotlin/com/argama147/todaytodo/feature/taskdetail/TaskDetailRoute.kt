@@ -15,19 +15,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 /**
  * 詳細画面の入口。画面の切り替えは app がまとめる。
  *
- * @param draft 「入力に戻る」で開き直すときの、入力した文字
+ * @param drafts 「入力に戻る」で開き直すときの、入力した文字。1つ目を入力中、残りを残した欄にする
  * @param onClose 閉じる操作。書きかけの文字と完了は、app が一覧へ渡す
  */
 @Composable
 fun TaskDetailRoute(
     taskId: String,
-    draft: DetailDraft?,
+    drafts: List<DetailDraft>,
     onClose: (DetailResult) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: TaskDetailViewModel =
         hiltViewModel<TaskDetailViewModel, TaskDetailViewModel.Factory>(
             key = taskId,
-            creationCallback = { factory -> factory.create(taskId, draft) },
+            creationCallback = { factory -> factory.create(taskId, drafts) },
         ),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()

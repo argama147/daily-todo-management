@@ -46,7 +46,7 @@ internal fun MessageEffect(message: TasksMessage?, snackbarHostState: SnackbarHo
         when {
             result != SnackbarResult.ActionPerformed -> currentActions.messageShown()
             message is TasksMessage.Completed -> currentActions.undoCompleted(message.taskId)
-            message is TasksMessage.EditFailed -> currentActions.reopenDetail(message.taskId, message.edit)
+            message is TasksMessage.EditFailed -> currentActions.reopenDetail(message.taskId, message.edits)
             else -> currentActions.refresh()
         }
     }

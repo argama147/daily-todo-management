@@ -25,5 +25,5 @@ internal data class TasksActions(
     /** カードのタップで、詳細を開く */
     val openTask: (TaskId) -> Unit = {},
     /** 保存できなかった文字の通知の「入力に戻る」。入力した文字のまま、詳細を開き直す */
-    val reopenDetail: (TaskId, TaskEdit) -> Unit = { _, _ -> },
+    val reopenDetail: (TaskId, List<TaskEdit>) -> Unit = { _, _ -> },
 )

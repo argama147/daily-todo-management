@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.Flow
 @Composable
 fun TasksRoute(
     onOpenTask: (TaskId) -> Unit,
-    onReopenDetail: (TaskId, TaskEdit) -> Unit,
+    onReopenDetail: (TaskId, List<TaskEdit>) -> Unit,
     commands: Flow<TasksCommand>,
     modifier: Modifier = Modifier,
     viewModel: TasksViewModel = hiltViewModel(),
@@ -42,9 +42,9 @@ fun TasksRoute(
             moveTask = viewModel::onTaskMoved,
             messageShown = viewModel::onMessageShown,
             openTask = { onOpenTask(it) },
-            reopenDetail = { taskId, edit ->
+            reopenDetail = { taskId, edits ->
                 viewModel.onMessageShown()
-                onReopenDetail(taskId, edit)
+                onReopenDetail(taskId, edits)
             },
         )
     }

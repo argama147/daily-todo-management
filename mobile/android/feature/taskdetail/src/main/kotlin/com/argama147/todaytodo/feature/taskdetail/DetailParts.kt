@@ -86,17 +86,16 @@ internal fun TextEditor(
     val isTitle = edit.field == TextField.TITLE
     // 入力を始めたときは、続きを書きやすいように、カーソルを文字の最後に置く
     var value by remember { mutableStateOf(TextFieldValue(edit.text, TextRange(edit.text.length))) }
-    // ViewModel が整えた文字（貼り付けた改行を空白にするなど）と食い違ったときだけ、合わせ直す
-    LaunchedEffect(edit.text) {
-        if (value.text != edit.text) value = TextFieldValue(edit.text, TextRange(edit.text.length))
-    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = value,
             onValueChange = { changed ->
-                val textChanged = changed.text != value.text
-                value = changed
-                if (textChanged) actions.textChange(changed.text)
+                // 打った時点で、保存する文字と同じ決まりで整える（改行、上限）。ViewModel からの文字で上書きはしない。
+                // 速い入力や変換中に、遅れて届いた古い文字で打った分が消えるため
+                val fixed = if (isTitle) sanitizeTitleInput(changed.text) else sanitizeNotesInput(changed.text)
+                val textChanged = fixed != value.text
+                value = if (fixed == changed.text) changed else changed.withText(fixed)
+                if (textChanged) actions.textChange(fixed)
             },
             readOnly = edit.status == FieldStatus.Saving,
             singleLine = singleLine,
@@ -122,23 +121,30 @@ internal fun TextEditor(
                 },
         )
         FieldStatusText(edit.status)
-        Row(
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            TextButton(onClick = actions.cancel, enabled = edit.status != FieldStatus.Saving) {
-                Text(stringResource(R.string.detail_cancel))
-            }
-            Button(
-                onClick = {
-                    actions.commit()
-                    focusManager.clearFocus()
-                },
-                enabled = edit.status != FieldStatus.Saving,
-            ) { Text(stringResource(R.string.detail_save)) }
-        }
+        EditorButtons(enabled = edit.status != FieldStatus.Saving, actions = actions, onSave = {
+            actions.commit()
+            focusManager.clearFocus()
+        })
     }
+}
+
+/** 入力欄の下の「やめる」「保存」 */
+@Composable
+private fun EditorButtons(enabled: Boolean, actions: TaskDetailActions, onSave: () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        TextButton(onClick = actions.cancel, enabled = enabled) { Text(stringResource(R.string.detail_cancel)) }
+        Button(onClick = onSave, enabled = enabled) { Text(stringResource(R.string.detail_save)) }
+    }
+}
+
+/** 整えて文字が変わったときの値。カーソルは新しい文字の中に収め、変換中の印は外す */
+private fun TextFieldValue.withText(fixed: String): TextFieldValue {
+    val cursor = TextRange(selection.start.coerceAtMost(fixed.length), selection.end.coerceAtMost(fixed.length))
+    return TextFieldValue(fixed, cursor)
 }
 
 /**
