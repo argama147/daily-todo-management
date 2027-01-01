@@ -82,6 +82,7 @@ internal fun ListPage(
                 card = card,
                 today = today,
                 onCompletedChange = { actions.setCompleted(id, it) },
+                onClick = { actions.openTask(id) },
                 modifier = Modifier
                     .zIndex(if (moving) 1f else 0f)
                     .then(if (moving) Modifier.animateItem(placementSpec = null) else Modifier.animateItem())
@@ -106,6 +107,7 @@ internal fun ListPage(
                         card = card,
                         today = today,
                         onCompletedChange = { actions.setCompleted(card.task.id, it) },
+                        onClick = { actions.openTask(card.task.id) },
                         modifier = Modifier.animateItem(),
                     )
                 }

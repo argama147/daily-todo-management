@@ -43,6 +43,7 @@ internal fun TaskCard(
     today: LocalDate,
     onCompletedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onClick: () -> Unit = {},
     dragged: Boolean = false,
     accessibilityActions: List<CustomAccessibilityAction> = emptyList(),
 ) {
@@ -50,6 +51,7 @@ internal fun TaskCard(
     val completed = task.status == TaskStatus.COMPLETED
     val elevation by animateDpAsState(if (dragged) 6.dp else 0.dp, label = "card-elevation")
     Card(
+        onClick = onClick,
         colors = if (dragged) draggedCardColors() else taskCardColors(),
         elevation = CardDefaults.cardElevation(defaultElevation = elevation),
         modifier = modifier.fillMaxWidth(),

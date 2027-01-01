@@ -5,18 +5,29 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.argama147.todo.shared.model.TaskEdit
+import com.argama147.todo.shared.model.TaskId
+import kotlinx.coroutines.flow.Flow
 
 /** 一覧画面の入口。画面の切り替えは app がまとめる。 */
 @Composable
-fun TasksRoute(modifier: Modifier = Modifier, viewModel: TasksViewModel = hiltViewModel()) {
+fun TasksRoute(
+    onOpenTask: (TaskId) -> Unit,
+    onReopenDetail: (TaskId, TaskEdit) -> Unit,
+    commands: Flow<TasksCommand>,
+    modifier: Modifier = Modifier,
+    viewModel: TasksViewModel = hiltViewModel(),
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val actions = remember(viewModel) {
         TasksActions(
@@ -30,7 +41,21 @@ fun TasksRoute(modifier: Modifier = Modifier, viewModel: TasksViewModel = hiltVi
             undoCompleted = { viewModel.onCompletedChanged(it, completed = false, fromUndo = true) },
             moveTask = viewModel::onTaskMoved,
             messageShown = viewModel::onMessageShown,
+            openTask = { onOpenTask(it) },
+            reopenDetail = { taskId, edit ->
+                viewModel.onMessageShown()
+                onReopenDetail(taskId, edit)
+            },
         )
+    }
+    val currentCommands by rememberUpdatedState(commands)
+    LaunchedEffect(viewModel) {
+        currentCommands.collect { command ->
+            when (command) {
+                is TasksCommand.SaveEdit -> viewModel.onEditSubmitted(command.taskId, command.edit)
+                is TasksCommand.Complete -> viewModel.onCompletedChanged(command.taskId, completed = true)
+            }
+        }
     }
     DateChangeEffect(viewModel)
     TasksScreen(state, actions, modifier)

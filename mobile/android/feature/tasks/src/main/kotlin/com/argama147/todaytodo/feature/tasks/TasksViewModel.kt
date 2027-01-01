@@ -36,6 +36,8 @@ import javax.inject.Inject
 import kotlin.time.Duration.Companion.seconds
 
 /** 一覧画面。並べ分けは共通ビルドの TaskCategorizer がし、ここでは設定・日付・更新の様子と合わせる。 */
+// 画面の操作ごとに関数が1つ要るので、ViewModel の関数の数は上限を超える
+@Suppress("TooManyFunctions")
 @HiltViewModel
 class TasksViewModel @Inject constructor(
     private val taskRepository: TaskRepository,
@@ -124,6 +126,20 @@ class TasksViewModel @Inject constructor(
     /** 手動順の並べ替え（Q21）。同じ親の中で、[previousId] の直後に置く。null なら先頭 */
     fun onTaskMoved(taskId: TaskId, previousId: TaskId?) =
         operate(TaskAction.REORDER) { taskRepository.moveTask(taskId, previousId) }
+
+    /**
+     * 詳細の「戻る」で持ち帰った文字を送る。詳細はもう閉じているので、失敗は一覧の通知で伝える（U1）。
+     * 失敗したときは、入力した文字のまま詳細を開き直せるように、文字を通知に持たせる
+     */
+    fun onEditSubmitted(taskId: TaskId, edit: TaskEdit) {
+        val title = taskRepository.snapshot.value?.tasks?.firstOrNull { it.id == taskId }?.title.orEmpty()
+        viewModelScope.launch {
+            taskRepository.editTask(taskId, edit).onFailure { cause ->
+                val reason = (cause as? AppException)?.error ?: AppError.Unexpected
+                message.value = TasksMessage.EditFailed(taskId, title, edit, reason)
+            }
+        }
+    }
 
     fun onMessageShown() {
         message.value = null
