@@ -25,6 +25,7 @@ internal fun MessageEffect(message: TasksMessage?, snackbarHostState: SnackbarHo
     val actionLabel = when (message) {
         TasksMessage.RefreshFailed -> stringResource(R.string.tasks_retry)
         is TasksMessage.Completed -> stringResource(R.string.tasks_undo)
+        is TasksMessage.EditFailed -> stringResource(R.string.tasks_back_to_input)
         is TasksMessage.Reopened, is TasksMessage.OperationFailed -> null
     }
     // 画面読み上げなどで、長く出す設定にしている人には合わせる
@@ -45,6 +46,7 @@ internal fun MessageEffect(message: TasksMessage?, snackbarHostState: SnackbarHo
         when {
             result != SnackbarResult.ActionPerformed -> currentActions.messageShown()
             message is TasksMessage.Completed -> currentActions.undoCompleted(message.taskId)
+            message is TasksMessage.EditFailed -> currentActions.reopenDetail(message.taskId, message.edits)
             else -> currentActions.refresh()
         }
     }
@@ -73,6 +75,12 @@ private fun textOf(message: TasksMessage): String = when (message) {
     } else {
         stringResource(R.string.tasks_message_reopened, titleForMessage(message.title))
     }
+
+    is TasksMessage.EditFailed -> stringResource(
+        R.string.tasks_failed_with_reason,
+        stringResource(R.string.tasks_edit_failed, titleForMessage(message.title)),
+        stringResource(message.reason.adviceRes),
+    )
 
     is TasksMessage.OperationFailed -> stringResource(
         R.string.tasks_failed_with_reason,

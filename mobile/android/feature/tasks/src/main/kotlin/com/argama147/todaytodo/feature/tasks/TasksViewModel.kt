@@ -18,6 +18,7 @@ import com.argama147.todo.shared.model.TaskListId
 import com.argama147.todo.shared.model.TaskStatus
 import com.argama147.todo.shared.model.ViewMode
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,6 +37,8 @@ import javax.inject.Inject
 import kotlin.time.Duration.Companion.seconds
 
 /** 一覧画面。並べ分けは共通ビルドの TaskCategorizer がし、ここでは設定・日付・更新の様子と合わせる。 */
+// 画面の操作ごとに関数が1つ要るので、ViewModel の関数の数は上限を超える
+@Suppress("TooManyFunctions")
 @HiltViewModel
 class TasksViewModel @Inject constructor(
     private val taskRepository: TaskRepository,
@@ -44,7 +47,7 @@ class TasksViewModel @Inject constructor(
 ) : ViewModel() {
     private val date = MutableStateFlow(dateSource.current())
     private val refreshState = MutableStateFlow(RefreshState())
-    private val message = MutableStateFlow<TasksMessage?>(null)
+    private val notices = MutableStateFlow(Notices())
     private var refreshJob: Job? = null
 
     val uiState: StateFlow<TasksUiState> = combine(
@@ -52,7 +55,7 @@ class TasksViewModel @Inject constructor(
         taskRepository.snapshot,
         date,
         refreshState,
-        message,
+        notices,
         ::toUiState,
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT), TasksUiState.Loading())
 
@@ -70,11 +73,11 @@ class TasksViewModel @Inject constructor(
         // 前の結果を待つのをやめるだけで、取得は止まらない。同時に頼んだ分は TaskRepository がまとめる
         refreshJob?.cancel()
         refreshState.update { it.copy(running = trigger, failed = false) }
-        message.update { it.takeUnless { it == TasksMessage.RefreshFailed } }
+        notices.update { it.copy(other = it.other.takeUnless { shown -> shown == TasksMessage.RefreshFailed }) }
         refreshJob = viewModelScope.launch {
             val succeeded = taskRepository.refresh().isSuccess
             refreshState.value = RefreshState(upToDate = succeeded, failed = !succeeded)
-            if (!succeeded) message.value = TasksMessage.RefreshFailed
+            if (!succeeded) notices.update { it.showing(TasksMessage.RefreshFailed) }
         }
     }
 
@@ -106,13 +109,16 @@ class TasksViewModel @Inject constructor(
         val task = taskRepository.snapshot.value?.tasks?.firstOrNull { it.id == taskId }
         viewModelScope.launch {
             when {
-                fromUndo -> message.update { it.takeUnless { shown -> shown.isCompletedOf(taskId) } }
+                fromUndo -> notices.update {
+                    it.copy(other = it.other.takeUnless { shown -> shown.isCompletedOf(taskId) })
+                }
 
-                completed && task != null -> message.value = TasksMessage.Completed(taskId, task.title)
+                completed && task != null -> notices.update { it.showing(TasksMessage.Completed(taskId, task.title)) }
 
                 task != null -> {
                     val viewMode = settingsRepository.settings.first().viewMode
-                    message.value = reopenedMessage(task, viewMode, date.value)
+                    val reopened = reopenedMessage(task, viewMode, date.value)
+                    notices.update { it.showing(reopened) }
                 }
             }
             operate(if (completed) TaskAction.COMPLETE else TaskAction.REOPEN) {
@@ -125,8 +131,31 @@ class TasksViewModel @Inject constructor(
     fun onTaskMoved(taskId: TaskId, previousId: TaskId?) =
         operate(TaskAction.REORDER) { taskRepository.moveTask(taskId, previousId) }
 
+    /**
+     * 詳細の「戻る」で持ち帰った文字を送る。詳細はもう閉じているので、失敗は一覧の通知で伝える（U1）。
+     * 失敗したときは、入力した文字のまま詳細を開き直せるように、文字を通知に持たせる
+     */
+    fun onEditSubmitted(taskId: TaskId, edit: TaskEdit) {
+        val title = taskRepository.snapshot.value?.tasks?.firstOrNull { it.id == taskId }?.title.orEmpty()
+        viewModelScope.launch { editFailure(taskId, title, edit, taskRepository.editTask(taskId, edit)) }
+    }
+
+    /** 詳細を閉じたときに送っていた保存の結果を待つ。送り直さず、失敗したときだけ通知で伝える（U1） */
+    fun onEditWatched(taskId: TaskId, edit: TaskEdit, outcome: Deferred<Result<Task>>) {
+        val title = taskRepository.snapshot.value?.tasks?.firstOrNull { it.id == taskId }?.title.orEmpty()
+        viewModelScope.launch { editFailure(taskId, title, edit, outcome.await()) }
+    }
+
+    private fun editFailure(taskId: TaskId, title: String, edit: TaskEdit, result: Result<Task>) {
+        result.onFailure { cause ->
+            val reason = (cause as? AppException)?.error ?: AppError.Unexpected
+            notices.update { it.withEditFailure(TasksMessage.EditFailed(taskId, title, listOf(edit), reason)) }
+        }
+    }
+
+    /** 出していた通知を閉じる。まだ待っている通知があれば、次にそれが出る */
     fun onMessageShown() {
-        message.value = null
+        notices.update { it.dismissed() }
     }
 
     /** 失敗したら TaskRepository が一覧を元に戻すので、理由だけを伝える */
@@ -134,7 +163,7 @@ class TasksViewModel @Inject constructor(
         viewModelScope.launch {
             block().onFailure { cause ->
                 val reason = (cause as? AppException)?.error ?: AppError.Unexpected
-                message.value = TasksMessage.OperationFailed(action, reason)
+                notices.update { it.showing(TasksMessage.OperationFailed(action, reason)) }
             }
         }
     }
@@ -162,6 +191,37 @@ private fun reopenedMessage(task: Task, viewMode: ViewMode, date: DeviceDate): T
     return TasksMessage.Reopened(task.id, task.title, destination)
 }
 
+/**
+ * 出す通知と、待っている通知。文字を持った [TasksMessage.EditFailed] は、ほかの通知で上書きしない。
+ * 文字の保存の失敗は、タスクごとに1つにまとめ、ほかの通知より先に出す。ほかの通知は、あとから来たものに入れ替わる
+ */
+private data class Notices(
+    val edits: List<TasksMessage.EditFailed> = emptyList(),
+    val other: TasksMessage? = null,
+) {
+    val shown: TasksMessage? get() = edits.firstOrNull() ?: other
+
+    fun showing(message: TasksMessage) = copy(other = message)
+
+    /** 同じタスクの失敗があれば、文字を足して1つにする。同じ欄の文字は新しいほうにする */
+    fun withEditFailure(failure: TasksMessage.EditFailed): Notices {
+        val existing = edits.firstOrNull { it.taskId == failure.taskId }
+            ?: return copy(edits = edits + failure)
+        val merged = existing.copy(
+            edits = existing.edits.filterNot { old -> failure.edits.any { it.sameFieldAs(old) } } + failure.edits,
+        )
+        return copy(edits = edits.map { if (it === existing) merged else it })
+    }
+
+    fun dismissed() = if (edits.isNotEmpty()) copy(edits = edits.drop(1)) else copy(other = null)
+}
+
+private fun TaskEdit.sameFieldAs(other: TaskEdit) = when (this) {
+    is TaskEdit.Title -> other is TaskEdit.Title
+    is TaskEdit.Notes -> other is TaskEdit.Notes
+    else -> this == other
+}
+
 private data class RefreshState(
     val running: RefreshTrigger? = null,
     /** 起動か日付の変更の後に、取得できた */
@@ -175,7 +235,7 @@ private fun toUiState(
     snapshot: TaskSnapshot?,
     date: DeviceDate,
     refresh: RefreshState,
-    message: TasksMessage?,
+    notices: Notices,
 ): TasksUiState {
     if (snapshot == null) {
         val tabs = tabsWithoutTasks(settings)
@@ -187,6 +247,6 @@ private fun toUiState(
         staleSince = snapshot.fetchedAt.toLocalDateTime(date.timeZone).takeUnless { refresh.upToDate },
         truncated = snapshot.truncated,
         refreshing = refresh.running,
-        message = message,
+        message = notices.shown,
     )
 }

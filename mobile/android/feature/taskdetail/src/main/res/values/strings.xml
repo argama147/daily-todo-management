@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="detail_back">戻る</string>
+    <string name="detail_untitled">(タイトルなし)</string>
+    <string name="detail_title_label">タイトル</string>
+    <string name="detail_due_label">期限</string>
+    <string name="detail_list_label">リスト</string>
+    <string name="detail_notes_label">メモ</string>
+    <string name="detail_notes_add">メモを足す</string>
+    <string name="detail_untitled_list">(無題のリスト)</string>
+    <string name="detail_complete">完了にする</string>
+    <string name="detail_reopen">未完了に戻す</string>
+
+    <string name="detail_cancel">やめる</string>
+    <string name="detail_save">保存</string>
+    <string name="detail_saving">保存しています…</string>
+    <string name="detail_save_failed">保存できませんでした。%1$s</string>
+    <string name="detail_reopen_failed">未完了に戻せませんでした。%1$s</string>
+
+    <string name="detail_due_today">今日・%1$s</string>
+    <string name="detail_due_tomorrow">明日・%1$s</string>
+    <string name="detail_due_date">%1$s</string>
+    <string name="detail_due_expired">%1$s・%2$d日経過</string>
+    <string name="detail_due_none">期限なし</string>
+    <string name="detail_to_today">今日へ</string>
+    <string name="detail_to_tomorrow">明日へ</string>
+    <string name="detail_to_next_week">来週へ・%1$s</string>
+    <string name="detail_to_none">期限なし</string>
+    <string name="detail_date_ok">OK</string>
+    <string name="detail_date_cancel">キャンセル</string>
+    <string name="detail_date_picker_title">期限を選ぶ</string>
+
+    <string name="detail_parent">親のタスク</string>
+    <string name="detail_subtasks">サブタスク（%1$d件）</string>
+    <string name="detail_related_completed">完了</string>
+    <string name="detail_updated">%1$s に更新</string>
+    <string name="detail_completed_at">%1$s に完了</string>
+
+    <string name="detail_not_found">このタスクは見つかりません。別の端末で削除されたようです</string>
+    <string name="detail_loading">読み込み中</string>
+
+    <string name="detail_reason_network">電波の届くところで、もう一度試してください</string>
+    <string name="detail_reason_not_found">別の端末で削除されたタスクです</string>
+    <string name="detail_reason_sign_in">もう一度サインインしてください</string>
+    <string name="detail_reason_upgrade">アプリを更新してください</string>
+    <string name="detail_reason_later">時間をおいて、もう一度試してください</string>
+</resources>

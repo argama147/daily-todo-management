@@ -11,6 +11,7 @@ import com.argama147.todaytodo.core.testing.testTask
 import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.DueCategory
 import com.argama147.todo.shared.model.ListSortOrder
+import com.argama147.todo.shared.model.TaskEdit
 import com.argama147.todo.shared.model.TaskId
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -125,6 +126,19 @@ class MessageEffectTest {
         )
     }
 
+    /** 戻るときの保存に失敗したら、理由を出し、「入力に戻る」で入力した文字のまま詳細を開き直す（U1） */
+    @Test
+    fun editFailed_offersBackToInput() {
+        val edit = TaskEdit.Title("牛乳と卵を買う（2本）")
+        show(TasksMessage.EditFailed(TaskId("milk"), "牛乳と卵を買う", listOf(edit), AppError.Network))
+
+        compose.onNodeWithText("「牛乳と卵を買う」を保存できませんでした。電波の届くところで、もう一度試してください").assertIsDisplayed()
+        compose.onNodeWithText("入力に戻る").performClick()
+        compose.mainClock.advanceTimeBy(500)
+
+        assertEquals(listOf("reopenDetail milk $edit"), calls)
+    }
+
     /** 時間で消えるので、時計は手で進める */
     private fun show(message: TasksMessage, darkTheme: Boolean = false) {
         val card = TaskCardState(testTask("牛乳と卵を買う"))
@@ -137,6 +151,7 @@ class MessageEffectTest {
         val actions = TasksActions(
             undoCompleted = { id -> calls += "undoCompleted ${id.value}" },
             messageShown = { calls += "messageShown" },
+            reopenDetail = { id, edits -> calls += "reopenDetail ${id.value} ${edits.single()}" },
         )
         compose.mainClock.autoAdvance = false
         compose.setContent {

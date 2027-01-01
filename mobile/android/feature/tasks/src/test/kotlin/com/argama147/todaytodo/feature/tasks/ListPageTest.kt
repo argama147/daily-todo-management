@@ -34,6 +34,7 @@ class ListPageTest {
 
     private val moves = mutableListOf<Pair<TaskId, TaskId?>>()
     private var refreshCount = 0
+    private val opened = mutableListOf<TaskId>()
     private val completions = mutableListOf<Pair<TaskId, Boolean>>()
 
     /** 画面に収まらず、送れる長さにする */
@@ -106,6 +107,36 @@ class ListPageTest {
         assertEquals(listOf(TaskId("電球を替える") to true), completions)
     }
 
+    /** カードをタップすると、詳細を開く。丸ボタンは完了にするだけで、開かない */
+    @Test
+    fun tapCard_opensDetail() {
+        show()
+
+        compose.onNodeWithText("図書館の本を返す").performClick()
+
+        assertEquals(listOf(TaskId("図書館の本を返す")), opened)
+        assertEquals(emptyList<Any>(), completions)
+    }
+
+    @Test
+    fun completionButton_doesNotOpenDetail() {
+        show()
+
+        compose.onNodeWithContentDescription("電球を替えるを完了にする").performClick()
+
+        assertEquals(emptyList<TaskId>(), opened)
+    }
+
+    /** 長押しでつかんで動かしても、詳細は開かない */
+    @Test
+    fun dragCard_doesNotOpenDetail() {
+        show()
+
+        drag("図書館の本を返す", rows = 1f)
+
+        assertEquals(emptyList<TaskId>(), opened)
+    }
+
     /** サブタスクも一緒に浮く */
     @Test
     fun dragging_light() = captureDragging("tasks_list_dragging_light.png", darkTheme = false)
@@ -129,6 +160,7 @@ class ListPageTest {
             setCompleted = { id, completed -> completions += id to completed },
             moveTask = { id, previousId -> moves += id to previousId },
             pullToRefresh = { refreshCount++ },
+            openTask = { opened += it },
         )
         // 一覧の送り、引っ張って更新、横スワイプと取り合うので、画面ごと出す
         val state = TasksUiState.Content(TasksTabs.ByList(listOf(tab), tab.list.id), LocalDate(2026, 12, 25))

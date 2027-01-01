@@ -22,6 +22,8 @@ dependencies {
     implementation(project(":feature:signin"))
     implementation(project(":feature:taskdetail"))
     implementation(project(":feature:tasks"))
+    // 一覧と詳細の間で、TaskId と TaskEdit を受け渡す
+    implementation("com.argama147.todo.shared:data")
 
     implementation(libs.androidx.activity.compose)
     // 画面の切り替えは app がまとめる

@@ -4,6 +4,7 @@ import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.DueCategory
 import com.argama147.todo.shared.model.ListSortOrder
 import com.argama147.todo.shared.model.Task
+import com.argama147.todo.shared.model.TaskEdit
 import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskList
 import com.argama147.todo.shared.model.TaskListId
@@ -111,6 +112,17 @@ sealed interface TasksMessage {
      * @param destination 期限別での戻り先の区分。リスト別は区分のタブがないので null
      */
     data class Reopened(val taskId: TaskId, val title: String, val destination: DueCategory?) : TasksMessage
+
+    /**
+     * 詳細から戻るときに送った文字が、保存できなかった。「入力に戻る」で、入力した文字のまま詳細を開き直す。
+     * タイトルとメモの両方が失敗したときは、1つにまとめて [edits] に両方を持つ
+     */
+    data class EditFailed(
+        val taskId: TaskId,
+        val title: String,
+        val edits: List<TaskEdit>,
+        val reason: AppError,
+    ) : TasksMessage
 
     /** 操作が失敗し、一覧は元に戻った */
     data class OperationFailed(val operation: TaskAction, val reason: AppError) : TasksMessage

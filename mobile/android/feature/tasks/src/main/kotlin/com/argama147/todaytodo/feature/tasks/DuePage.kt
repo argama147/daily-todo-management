@@ -55,6 +55,7 @@ internal fun DuePage(tab: DueTab, nothingForToday: Boolean, today: LocalDate, ac
                 card = card,
                 today = today,
                 onCompletedChange = { actions.setCompleted(card.task.id, it) },
+                onClick = { actions.openTask(card.task.id) },
                 modifier = Modifier.animateItem(),
             )
         }
