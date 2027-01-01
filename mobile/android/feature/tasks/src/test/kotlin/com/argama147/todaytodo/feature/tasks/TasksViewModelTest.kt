@@ -12,6 +12,7 @@ import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.AppSettings
 import com.argama147.todo.shared.model.DueCategory
 import com.argama147.todo.shared.model.ListSortOrder
+import com.argama147.todo.shared.model.Task
 import com.argama147.todo.shared.model.TaskFilterSet
 import com.argama147.todo.shared.model.TaskFilterSets
 import com.argama147.todo.shared.model.TaskList
@@ -22,9 +23,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.plus
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -273,11 +276,70 @@ class TasksViewModelTest {
 
         viewModel.onCompletedChanged(milk.id, completed = true)
         assertEquals(listOf(milk.id), byDue(viewModel).tasksIn(DueCategory.COMPLETED_TODAY).map { it.id })
-        assertEquals(TasksMessage.Completed(milk.id), content(viewModel).message)
+        assertEquals(TasksMessage.Completed(milk.id, "milk"), content(viewModel).message)
 
+        // 丸ボタンで取り消すと、戻り先の区分を伝える（L7）
         viewModel.onCompletedChanged(milk.id, completed = false)
         assertEquals(listOf(milk, seeds), byDue(viewModel).tasksIn(DueCategory.TODAY))
+        assertEquals(TasksMessage.Reopened(milk.id, "milk", DueCategory.TODAY), content(viewModel).message)
+    }
+
+    /** 戻り先は、期限と今日の日付で決まる（期限切れ、期限なし、区分の境目の日） */
+    @Test
+    fun reopen_tellsDestinationCategory() = runTest {
+        val noDue = testTask("noDue", due = null)
+        val boundary = testTask("boundary", due = today.plus(7, DateTimeUnit.DAY))
+        val beyond = testTask("beyond", due = today.plus(8, DateTimeUnit.DAY))
+        tasks.snapshot.value = testSnapshot(expired, noDue, boundary, beyond)
+        val viewModel = viewModel()
+
+        fun destinationOf(task: Task): DueCategory? {
+            viewModel.onCompletedChanged(task.id, completed = false)
+            return (content(viewModel).message as TasksMessage.Reopened).destination
+        }
+
+        assertEquals(DueCategory.EXPIRED, destinationOf(expired))
+        assertEquals(DueCategory.NO_DEADLINE, destinationOf(noDue))
+        assertEquals(DueCategory.WITHIN_WEEK, destinationOf(boundary))
+        assertEquals(DueCategory.WITHIN_MONTH, destinationOf(beyond))
+    }
+
+    /** リスト別では区分のタブがないので、戻り先は出さない */
+    @Test
+    fun reopen_byList_hasNoDestination() = runTest {
+        settings.settings.value = AppSettings(viewMode = ViewMode.BY_LIST)
+        val viewModel = viewModel()
+
+        viewModel.onCompletedChanged(milk.id, completed = false)
+
+        assertEquals(TasksMessage.Reopened(milk.id, "milk", destination = null), content(viewModel).message)
+    }
+
+    /** 通知の「元に戻す」で戻したときは、完了の通知を消すだけで、戻した通知は出さない */
+    @Test
+    fun undoCompleted_clearsMessageWithoutReopenedNotice() = runTest {
+        val viewModel = viewModel()
+        viewModel.onCompletedChanged(milk.id, completed = true)
+
+        viewModel.onCompletedChanged(milk.id, completed = false, fromUndo = true)
+
+        assertEquals(listOf(milk, seeds), byDue(viewModel).tasksIn(DueCategory.TODAY))
         assertNull(content(viewModel).message)
+    }
+
+    /** 取り消しに失敗したら、戻した通知でなく失敗の理由が残る */
+    @Test
+    fun reopenFailure_keepsReasonNotReopenedNotice() = runTest {
+        val viewModel = viewModel()
+        viewModel.onCompletedChanged(milk.id, completed = true)
+        tasks.failure = AppError.Network
+
+        viewModel.onCompletedChanged(milk.id, completed = false)
+
+        assertEquals(
+            TasksMessage.OperationFailed(TaskAction.REOPEN, AppError.Network),
+            content(viewModel).message,
+        )
     }
 
     /** ほかのタスクを未完了に戻しても、「元に戻す」は残る */
@@ -286,9 +348,9 @@ class TasksViewModelTest {
         val viewModel = viewModel()
         viewModel.onCompletedChanged(milk.id, completed = true)
 
-        viewModel.onCompletedChanged(seeds.id, completed = false)
+        viewModel.onCompletedChanged(seeds.id, completed = false, fromUndo = true)
 
-        assertEquals(TasksMessage.Completed(milk.id), content(viewModel).message)
+        assertEquals(TasksMessage.Completed(milk.id, "milk"), content(viewModel).message)
     }
 
     /** 失敗したら、操作と理由を伝える */

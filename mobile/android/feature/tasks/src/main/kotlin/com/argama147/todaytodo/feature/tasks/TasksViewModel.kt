@@ -11,9 +11,11 @@ import com.argama147.todo.shared.model.AppSettings
 import com.argama147.todo.shared.model.DueCategory
 import com.argama147.todo.shared.model.ListSortOrder
 import com.argama147.todo.shared.model.Task
+import com.argama147.todo.shared.model.TaskCategorizer
 import com.argama147.todo.shared.model.TaskEdit
 import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskListId
+import com.argama147.todo.shared.model.TaskStatus
 import com.argama147.todo.shared.model.ViewMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -95,13 +98,26 @@ class TasksViewModel @Inject constructor(
     fun onSortOrderSelected(listId: TaskListId, sortOrder: ListSortOrder) =
         updateSettings { it.copy(sortOrders = it.sortOrders + (listId to sortOrder)) }
 
-    /** 完了と、その取消（W13・W14）。一覧にはすぐ反映される */
-    fun onCompletedChanged(taskId: TaskId, completed: Boolean) {
-        val shown = TasksMessage.Completed(taskId)
-        // 取り消したら、もう押せない「元に戻す」を残さない
-        message.update { if (completed) shown else it.takeUnless { it == shown } }
-        operate(if (completed) TaskAction.COMPLETE else TaskAction.REOPEN) {
-            taskRepository.editTask(taskId, TaskEdit.Completion(completed))
+    /**
+     * 完了と、その取消（W13・W14）。一覧にはすぐ反映され、タスク名と行き先を伝える（L6・L7）。
+     * 完了の通知の「元に戻す」から呼ぶときは [fromUndo] を true にする。通知を消すだけで、戻した通知は出さない
+     */
+    fun onCompletedChanged(taskId: TaskId, completed: Boolean, fromUndo: Boolean = false) {
+        val task = taskRepository.snapshot.value?.tasks?.firstOrNull { it.id == taskId }
+        viewModelScope.launch {
+            when {
+                fromUndo -> message.update { it.takeUnless { shown -> shown.isCompletedOf(taskId) } }
+
+                completed && task != null -> message.value = TasksMessage.Completed(taskId, task.title)
+
+                task != null -> {
+                    val viewMode = settingsRepository.settings.first().viewMode
+                    message.value = reopenedMessage(task, viewMode, date.value)
+                }
+            }
+            operate(if (completed) TaskAction.COMPLETE else TaskAction.REOPEN) {
+                taskRepository.editTask(taskId, TaskEdit.Completion(completed))
+            }
         }
     }
 
@@ -131,6 +147,19 @@ class TasksViewModel @Inject constructor(
         /** 画面の作り直しでは購読を続け、離れたら止める */
         val STOP_TIMEOUT = 5.seconds
     }
+}
+
+private fun TasksMessage?.isCompletedOf(taskId: TaskId) = this is TasksMessage.Completed && this.taskId == taskId
+
+/** 完了を取り消した通知。期限別では戻り先の区分、リスト別では区分のタブがないので null（L7） */
+private fun reopenedMessage(task: Task, viewMode: ViewMode, date: DeviceDate): TasksMessage.Reopened {
+    val destination = if (viewMode == ViewMode.BY_DUE) {
+        val reopened = task.copy(status = TaskStatus.NEEDS_ACTION, completedAt = null)
+        TaskCategorizer.categoryOf(reopened, date.today, date.timeZone)
+    } else {
+        null
+    }
+    return TasksMessage.Reopened(task.id, task.title, destination)
 }
 
 private data class RefreshState(

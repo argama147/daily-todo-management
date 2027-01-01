@@ -1,5 +1,6 @@
 package com.argama147.todaytodo.feature.tasks
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -8,6 +9,7 @@ import com.argama147.todaytodo.core.designsystem.TodoTheme
 import com.argama147.todaytodo.core.testing.TEST_LIST
 import com.argama147.todaytodo.core.testing.testTask
 import com.argama147.todo.shared.model.AppError
+import com.argama147.todo.shared.model.DueCategory
 import com.argama147.todo.shared.model.ListSortOrder
 import com.argama147.todo.shared.model.TaskId
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -26,7 +28,10 @@ class MessageEffectTest {
     val compose = createComposeRule()
 
     private val calls = mutableListOf<String>()
-    private val completed = TasksMessage.Completed(TaskId("milk"))
+    private val completed = TasksMessage.Completed(TaskId("milk"), "牛乳と卵を買う")
+    private val reopened = TasksMessage.Reopened(TaskId("trash"), "ごみを出す", DueCategory.TODAY)
+    private val reopenedInList = TasksMessage.Reopened(TaskId("trash"), "ごみを出す", destination = null)
+    private val longTitle = TasksMessage.Completed(TaskId("minutes"), "年末の打ち合わせの議事録をまとめて、来週の会議の資料も作る")
     private val failed = TasksMessage.OperationFailed(TaskAction.COMPLETE, AppError.Network)
 
     /** 完了の「元に戻す」は、5秒で消える（L3） */
@@ -48,7 +53,43 @@ class MessageEffectTest {
         compose.onNodeWithText("元に戻す").performClick()
         compose.mainClock.advanceTimeBy(500)
 
-        assertEquals(listOf("setCompleted milk false"), calls)
+        assertEquals(listOf("undoCompleted milk"), calls)
+    }
+
+    /** 完了は、タスク名と行き先を出す（L6） */
+    @Test
+    fun completed_showsTitleAndDestination() {
+        show(completed)
+
+        compose.onNodeWithText("「牛乳と卵を買う」を「完了」に移しました").assertIsDisplayed()
+    }
+
+    /** 長いタスク名は20文字で縮め、行き先の「完了」まで出す */
+    @Test
+    fun completed_longTitleKeepsDestination() {
+        show(longTitle)
+
+        compose.onNodeWithText("「年末の打ち合わせの議事録をまとめて、来週…」を「完了」に移しました").assertIsDisplayed()
+    }
+
+    /** 取り消しは戻り先を出し、「元に戻す」は出さず、5秒で消える（L7） */
+    @Test
+    fun reopened_showsDestinationWithoutUndoAndDisappears() {
+        show(reopened)
+
+        compose.onNodeWithText("「ごみを出す」を「本日」に戻しました").assertIsDisplayed()
+        compose.onNodeWithText("元に戻す").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(4_500)
+        assertEquals(emptyList<String>(), calls)
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(listOf("messageShown"), calls)
+    }
+
+    @Test
+    fun reopened_byListSaysUncompleted() {
+        show(reopenedInList)
+
+        compose.onNodeWithText("「ごみを出す」を未完了に戻しました").assertIsDisplayed()
     }
 
     @Test
@@ -56,6 +97,18 @@ class MessageEffectTest {
 
     @Test
     fun completed_dark() = capture("tasks_message_completed_dark.png", completed, darkTheme = true)
+
+    @Test
+    fun completedLongTitle_light() = capture("tasks_message_completed_long_light.png", longTitle, darkTheme = false)
+
+    @Test
+    fun completedLongTitle_dark() = capture("tasks_message_completed_long_dark.png", longTitle, darkTheme = true)
+
+    @Test
+    fun reopened_light() = capture("tasks_message_reopened_light.png", reopened, darkTheme = false)
+
+    @Test
+    fun reopened_dark() = capture("tasks_message_reopened_dark.png", reopened, darkTheme = true)
 
     /** 操作の失敗は、理由と次にすることを伝える（W13） */
     @Test
@@ -82,7 +135,7 @@ class MessageEffectTest {
             message = message,
         )
         val actions = TasksActions(
-            setCompleted = { id, completed -> calls += "setCompleted ${id.value} $completed" },
+            undoCompleted = { id -> calls += "undoCompleted ${id.value}" },
             messageShown = { calls += "messageShown" },
         )
         compose.mainClock.autoAdvance = false
