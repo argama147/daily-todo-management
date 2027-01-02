@@ -323,6 +323,70 @@ class TaskRepositoryTest {
         assertEquals(emptySet(), repository.snapshot.value!!.creatingTaskIds)
     }
 
+    /** 追加の応答を待つ間に取り直し、BFF がもう作り終えていても、同じタスクが2枚並ばない。応答が届いても1枚 */
+    @Test
+    fun create_refetchedWhileWaiting_showsOnlyOneCard() = runTest {
+        val bff = FakeBffApi(taskDto("a"))
+        val repository = refreshedRepository(bff)
+        bff.hold("create")
+
+        val created = async { repository.createTask(FARM, "追加", notes = null, due = null) }
+        runCurrent()
+        // 取り直しは、追加の応答より先に終わる。BFF にはもう作られている
+        assertTrue(repository.refresh().isSuccess)
+        runCurrent()
+        assertEquals(listOf("追加", "a"), repository.titles())
+        assertEquals(1, repository.snapshot.value!!.creatingTaskIds.size)
+
+        bff.release("create")
+        created.await().getOrThrow()
+        runCurrent()
+        assertEquals(listOf("追加", "a"), repository.titles())
+        assertEquals(emptySet(), repository.snapshot.value!!.creatingTaskIds)
+    }
+
+    /** 前からある同じ内容のタスクは隠さない。追加が失敗したら、取り直しで届いたタスクは隠さない */
+    @Test
+    fun create_sameContentBefore_isNotHidden() = runTest {
+        val bff = FakeBffApi(taskDto("a", title = "追加"))
+        val repository = refreshedRepository(bff)
+        bff.hold("create")
+
+        val created = async { repository.createTask(FARM, "追加", notes = null, due = null) }
+        runCurrent()
+        assertTrue(repository.refresh().isSuccess)
+        runCurrent()
+        // 前からある "追加" と、仮のカード
+        assertEquals(listOf("追加", "追加"), repository.titles())
+
+        bff.release("create")
+        created.await().getOrThrow()
+        runCurrent()
+        assertEquals(listOf("追加", "追加"), repository.titles())
+    }
+
+    /** 追加が失敗で終わったら、隠していたタスクは出る（応答だけが失敗し、BFF では作られていたとき） */
+    @Test
+    fun create_failureAfterRefetch_showsHiddenTask() = runTest {
+        val bff = FakeBffApi(taskDto("a"))
+        val repository = refreshedRepository(bff)
+        bff.hold("create")
+        bff.failures["create"] = AppError.Network
+
+        val created = async { repository.createTask(FARM, "追加", notes = null, due = null) }
+        runCurrent()
+        bff.tasks.add(0, taskDto("made", title = "追加"))
+        assertTrue(repository.refresh().isSuccess)
+        runCurrent()
+        assertEquals(listOf("追加", "a"), repository.titles())
+
+        bff.release("create")
+        assertEquals(AppError.Network, created.await().appError())
+        runCurrent()
+        assertEquals(listOf("追加", "a"), repository.titles())
+        assertEquals(emptySet(), repository.snapshot.value!!.creatingTaskIds)
+    }
+
     // --- 移動と並べ替え ---
 
     /** 並べ替えはすぐ見え、取り直した後も同じ並びになる。続けて並べ替えたらした順に送る */

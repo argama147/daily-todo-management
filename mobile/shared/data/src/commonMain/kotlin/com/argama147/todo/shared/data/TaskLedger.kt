@@ -92,11 +92,34 @@ internal data class TaskLedger(
      * [included] は取り直す前に BFF が受け付けていた操作で、もう一覧に入っているので外す。
      * 取り直している間に受け付けられたものは、入っているか分からないので重ねたままにする。
      */
-    fun refetched(fetched: FetchedTasks, included: List<TaskChange>) = TaskLedger(
-        fetched = fetched,
-        changes = changes.filterNot { change -> included.any { it.isSameAs(change) } },
-    )
+    fun refetched(fetched: FetchedTasks, included: List<TaskChange>): TaskLedger {
+        val remaining = changes.filterNot { change -> included.any { it.isSameAs(change) } }
+        return TaskLedger(fetched = fetched, changes = remaining.withShadows(this.fetched, fetched))
+    }
+
+    /**
+     * 追加の応答を待つ間に取り直したとき、BFF がもう作り終えていると、本物のタスクと仮のカードが2枚並ぶ。
+     * 追加を始めた後の取り直しで初めて現れた、リスト・タイトル・メモ・期限が同じタスクを、1件だけ隠す。
+     * 前からある同じ内容のタスクは隠さない。隠したタスクは、応答が届くと仮のカードと入れ替わり、失敗したら出る
+     */
+    private fun List<TaskChange>.withShadows(before: FetchedTasks?, after: FetchedTasks): List<TaskChange> {
+        val known = before?.tasks.orEmpty().mapTo(HashSet()) { it.id } + map { it.taskId }
+        val claimed = mapNotNullTo(HashSet()) { (it.action as? ChangeAction.Insert)?.shadowId }
+        return map { change ->
+            val action = change.action
+            if (change.phase != ChangePhase.SENDING || action !is ChangeAction.Insert) return@map change
+            val kept = action.shadowId?.takeIf { id -> after.tasks.any { it.id == id } }
+            val shadow = kept ?: after.tasks
+                .firstOrNull { it.id !in known && it.id !in claimed && it.sameContentAs(action.task) }
+                ?.id
+                ?.also(claimed::add)
+            change.copy(action = action.copy(shadowId = shadow))
+        }
+    }
 }
+
+private fun Task.sameContentAs(other: Task) =
+    listId == other.listId && title == other.title && notes == other.notes && due == other.due
 
 /** BFF から取得した一覧 */
 @Serializable
@@ -157,7 +180,8 @@ internal enum class ChangePhase {
 }
 
 internal sealed interface ChangeAction {
-    data class Insert(val task: Task) : ChangeAction
+    /** [shadowId] は、取り直しで先に届いていた同じ内容のタスク。応答が届くまで隠す */
+    data class Insert(val task: Task, val shadowId: TaskId? = null) : ChangeAction
 
     data class Edit(val edit: TaskEdit, val at: Instant) : ChangeAction
 
@@ -170,7 +194,7 @@ internal sealed interface ChangeAction {
 }
 
 private fun List<Task>.with(change: TaskChange): List<Task> = when (val action = change.action) {
-    is ChangeAction.Insert -> placed(action.task, previousId = null)
+    is ChangeAction.Insert -> filterNot { it.id == action.shadowId }.placed(action.task, previousId = null)
 
     is ChangeAction.Edit -> replaced(change.taskId) { it.edited(action.edit, action.at) }
 

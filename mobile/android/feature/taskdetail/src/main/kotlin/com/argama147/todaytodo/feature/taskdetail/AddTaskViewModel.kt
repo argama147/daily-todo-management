@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.datetime.LocalDate
 import javax.inject.Inject
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -29,11 +30,15 @@ class AddTaskViewModel @Inject constructor(
 ) : ViewModel() {
     private val date = MutableStateFlow(dateSource.current())
 
-    /** 選択中のフィルターセットのリスト（W15）。一覧を読み込むまでは null */
+    /**
+     * 選択中のフィルターセットのリスト（W15）。一覧を読み込むまでは null。
+     * この ViewModel は画面を閉じても残るので、見ている人がいなくなったら、前の値を捨てる。
+     * 前に開いたときの古いリストが、最初に1回届かないようにするため（選んだリストを、古いリストで一番上に替えない）
+     */
     val lists: StateFlow<List<TaskList>?> =
         combine(repository.snapshot, settingsRepository.settings) { snapshot, settings ->
             snapshot?.let { settings.filterSets.selected.filter(it.lists) }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT), null)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT, replayExpiration = Duration.ZERO), null)
 
     val today: StateFlow<LocalDate> = date.map { it.today }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT), date.value.today)

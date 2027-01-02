@@ -1,20 +1,29 @@
 package com.argama147.todaytodo.feature.taskdetail
 
+import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.argama147.todaytodo.core.designsystem.TodoTheme
+import com.argama147.todaytodo.core.testing.FakeSettingsRepository
+import com.argama147.todaytodo.core.testing.FakeTaskRepository
+import com.argama147.todaytodo.core.testing.TEST_LIST
+import com.argama147.todaytodo.core.testing.testSnapshot
 import com.argama147.todo.shared.model.TaskList
 import com.argama147.todo.shared.model.TaskListId
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +64,39 @@ class AddTaskScreenshotTest {
                 lists = lists,
                 currentId = TaskListId("list13"),
                 onSelect = {},
+            )
+        }
+    }
+
+    /** 書きかけで閉じようとしたときの確認。ウィンドウが別なので、ダイアログだけを撮る */
+    @Test
+    fun discardConfirm() {
+        var dark by mutableStateOf(false)
+        val repository = FakeTaskRepository(testSnapshot(lists = listOf(TEST_LIST)))
+        val viewModel = AddTaskViewModel(repository, FakeSettingsRepository()) { DetailDate(today, TimeZone.UTC) }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            TodoTheme(darkTheme = dark, dynamicColor = false) {
+                AddTaskSheet(
+                    AddTaskInput(title = "年賀状を書く", due = today, listId = TEST_LIST.id),
+                    onSubmit = {},
+                    onClose = {},
+                    viewModel = viewModel,
+                )
+            }
+        }
+        compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
+        val view = compose.onNodeWithText("年賀状を書く").fetchSemanticsNode().root as View
+        compose.runOnIdle { view.findViewTreeOnBackPressedDispatcherOwner()!!.onBackPressedDispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
+        val options = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.5))
+        for (isDark in listOf(false, true)) {
+            dark = isDark
+            Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
+            compose.onNode(isDialog()).captureRoboImage(
+                "add_discard_confirm_${if (isDark) "dark" else "light"}.png",
+                roborazziOptions = options,
             )
         }
     }

@@ -23,6 +23,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZoneContext
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -157,11 +158,42 @@ class TasksAddTest {
         viewModel.onCreateRequested(second)
 
         assertEquals(TEST_LIST.id, settings.settings.value.lastAddedList)
-        assertEquals(TasksMessage.AddFailed(first, AppError.Network), content(viewModel).message)
+        assertEquals(TasksMessage.AddFailed(first, AppError.Network, 1), content(viewModel).message)
         viewModel.onMessageShown()
-        assertEquals(TasksMessage.AddFailed(second, AppError.Network), content(viewModel).message)
+        assertEquals(TasksMessage.AddFailed(second, AppError.Network, 2), content(viewModel).message)
         viewModel.onMessageShown()
         assertNull(content(viewModel).message)
+    }
+
+    /** 同じ中身の追加が2件続けて失敗したら、通知は番号で見分ける。1件目を閉じた後に、2件目が出る */
+    @Test
+    fun create_sameInputFailsTwice_noticesAreDistinct() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Network
+        val same = input(title = "同じ")
+
+        viewModel.onCreateRequested(same)
+        viewModel.onCreateRequested(same)
+
+        val first = content(viewModel).message
+        assertNotEquals(first, TasksMessage.AddFailed(same, AppError.Network, 2))
+        viewModel.onMessageShown()
+        assertEquals(TasksMessage.AddFailed(same, AppError.Network, 2), content(viewModel).message)
+    }
+
+    /** 押すまで残る文字の保存の失敗も、閉じた後に同じ中身が来たら、また出る */
+    @Test
+    fun editFailure_sameContentAgainAfterClose_showsAgain() = runTest {
+        val viewModel = viewModel()
+        tasks.failure = AppError.Network
+
+        viewModel.onEditSubmitted(seeds.id, TaskEdit.Notes("2本"))
+        assertInstanceOf(TasksMessage.EditFailed::class.java, content(viewModel).message)
+        viewModel.onMessageShown()
+        assertNull(content(viewModel).message)
+        viewModel.onEditSubmitted(seeds.id, TaskEdit.Notes("2本"))
+
+        assertInstanceOf(TasksMessage.EditFailed::class.java, content(viewModel).message)
     }
 
     /** 片方だけ失敗したとき（前だけ、後だけ）、失敗した入力は残り、成功は伝わる */
@@ -179,7 +211,7 @@ class TasksAddTest {
         // 後の成功は「追加しました」、前の失敗は押すまで残る。成功を先に出し、閉じた後に失敗を出す
         assertInstanceOf(TasksMessage.Added::class.java, content(viewModel).message)
         viewModel.onMessageShown()
-        assertEquals(TasksMessage.AddFailed(failing, AppError.Unavailable), content(viewModel).message)
+        assertEquals(TasksMessage.AddFailed(failing, AppError.Unavailable, 1), content(viewModel).message)
     }
 
     /** 追加を待つ間に別の操作があっても、結果は一覧が伝える */
@@ -219,7 +251,7 @@ class TasksAddTest {
         viewModel.onMessageShown()
         assertInstanceOf(TasksMessage.EditFailed::class.java, content(viewModel).message)
         viewModel.onMessageShown()
-        assertEquals(TasksMessage.AddFailed(failed, AppError.Network), content(viewModel).message)
+        assertEquals(TasksMessage.AddFailed(failed, AppError.Network, 1), content(viewModel).message)
     }
 
     /** 「追加しました」は、完了の「元に戻す」と操作の失敗を上書きせず、その後に出る */

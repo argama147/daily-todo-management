@@ -63,7 +63,6 @@
     <string name="add_due_next_week">来週</string>
     <string name="add_due_pick">日付を選ぶ</string>
     <string name="add_due_none">期限なし</string>
-    <string name="add_list_label">リスト</string>
     <string name="add_list_change">追加するリスト。いまは%1$s</string>
     <string name="add_list_sheet_title">追加するリスト</string>
     <string name="add_discard_title">入力した内容を捨てますか？</string>

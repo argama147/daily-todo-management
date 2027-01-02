@@ -144,9 +144,11 @@ sealed interface TasksMessage {
 
     /**
      * 追加できなかった。押すまで残し、「入力に戻る」で、入力した中身のままシートを開き直す。
-     * 続けて失敗したら、失敗した順に1件ずつ出す
+     * 続けて失敗したら、失敗した順に1件ずつ出す。
+     *
+     * @param number 失敗ごとの番号。同じ中身の失敗が続いても、通知を見分けて、2件目も出す（data class の等しさでは見分けられない）
      */
-    data class AddFailed(val input: NewTask, val reason: AppError) : TasksMessage
+    data class AddFailed(val input: NewTask, val reason: AppError, val number: Int) : TasksMessage
 
     /** 操作が失敗し、一覧は元に戻った */
     data class OperationFailed(val operation: TaskAction, val reason: AppError) : TasksMessage

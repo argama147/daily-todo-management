@@ -60,6 +60,9 @@ class FakeTaskRepository(initial: TaskSnapshot? = null) : TaskRepository {
     private val pendingDeletes = mutableMapOf<TaskId, CompletableDeferred<Result<DeleteOutcome>>>()
     private var createdCount = 0
 
+    /** 追加を頼まれた回数。仮の ID に使う。成功した数とは別に数えるので、2件を同時に待たせても重ならない */
+    private var createRequests = 0
+
     override suspend fun refresh(): Result<Unit> {
         calls += TaskCall.Refresh
         refreshGate?.await()
@@ -77,7 +80,8 @@ class FakeTaskRepository(initial: TaskSnapshot? = null) : TaskRepository {
             return call(TaskCall.Create(listId, title, notes, due)) { created(listId, title, notes, due) }
         }
         calls += TaskCall.Create(listId, title, notes, due)
-        val draft = testTask(id = "local-${createdCount + 1}", title = title, listId = listId, due = due)
+        createRequests++
+        val draft = testTask(id = "local-$createRequests", title = title, listId = listId, due = due)
             .copy(notes = notes)
         updateSnapshot { it.copy(tasks = listOf(draft) + it.tasks, creatingTaskIds = it.creatingTaskIds + draft.id) }
         val reason = gate.await()

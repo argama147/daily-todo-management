@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import com.argama147.todaytodo.core.designsystem.TodoTheme
 import com.argama147.todaytodo.core.testing.TEST_LIST
 import com.argama147.todaytodo.core.testing.testTask
+import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.DueCategory
 import com.argama147.todo.shared.model.TaskId
 import kotlinx.datetime.LocalDate
@@ -98,5 +99,36 @@ class TasksAddScreenTest {
 
         compose.onNodeWithText("新しい").assertExists()
         compose.onNodeWithText("新しい").assertIsDisplayed()
+    }
+
+    /**
+     * 同じ中身の追加が2件続けて失敗したとき、1件目を「閉じる」（×）で閉じた後に、2件目の通知が出る。
+     * ViewModel と同じに、閉じたら待っている次の通知に入れ替える
+     */
+    @Test
+    fun addFailedTwice_secondNoticeAppearsAfterFirstIsClosed() {
+        val input = NewTask("牛乳を買う", null, today, TEST_LIST.id)
+        val waiting = ArrayDeque(listOf(TasksMessage.AddFailed(input, AppError.Network, number = 2)))
+        var message by mutableStateOf<TasksMessage?>(TasksMessage.AddFailed(input, AppError.Network, number = 1))
+        val reopened = mutableListOf<NewTask>()
+        val actions = TasksActions(
+            messageShown = { message = waiting.removeFirstOrNull() },
+            reopenAdd = { reopened += it },
+        )
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            TodoTheme(dynamicColor = false) { TasksScreen(state(card("牛乳")).copy(message = message), actions) }
+        }
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithText("追加できませんでした。電波の届くところで、もう一度試してください").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("閉じる").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+
+        // 1件目は閉じた。同じ言葉の2件目が出て、「入力に戻る」が使える
+        compose.onNodeWithText("追加できませんでした。電波の届くところで、もう一度試してください").assertIsDisplayed()
+        compose.onNodeWithText("入力に戻る").performClick()
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals(listOf(input), reopened)
     }
 }

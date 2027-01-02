@@ -1,5 +1,7 @@
 package com.argama147.todaytodo.feature.taskdetail
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -9,6 +11,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
@@ -20,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,6 +35,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.argama147.todo.shared.model.TaskList
 import com.argama147.todo.shared.model.TaskListId
+import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -73,9 +78,9 @@ fun AddTaskSheet(
     val list = shownLists.firstOrNull { it.id == input.listId } ?: shownLists.firstOrNull()
     LaunchedEffect(list?.id) { if (list != null && input.listId != list.id) input = input.copy(listId = list.id) }
 
-    // 下へのスワイプ。書きかけなら閉じず、確かめる
+    // 下へのスワイプと外側のタップ。書きかけなら閉じず、確かめる
     val sheetState = rememberGuardedSheetState(isDirty = { input.isDirty }, onBlocked = { confirming = true })
-    val requestClose = { if (input.isDirty) confirming = true else onClose() }
+    val requestClose = rememberRequestClose(sheetState, { input.isDirty }, { confirming = true }, onClose)
     val submit = {
         if (!submitted && list != null && input.canSubmit) {
             submitted = true
@@ -83,7 +88,7 @@ fun AddTaskSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = requestClose, sheetState = sheetState, modifier = modifier) {
+    GuardedSheet(sheetState, onRequestClose = requestClose, modifier = modifier) {
         AddTaskForm(
             input = input,
             list = list,
@@ -183,6 +188,59 @@ private fun DuePickerDialog(initial: LocalDate, onSelect: (LocalDate) -> Unit, o
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.detail_date_cancel)) } },
     ) { DatePicker(state = pickerState) }
+}
+
+/**
+ * 追加のシートの外枠。
+ * 「戻る」は ModalBottomSheet に任せない。任せると、シートを隠してから onDismissRequest を呼ぶので、
+ * 書きかけで「入力に戻る」を選んでも、シートだけが隠れたままになる。自分で受けて、隠さずに確かめる。
+ * 確かめている間の「戻る」は、確認のダイアログが受けて、確認だけを閉じる
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GuardedSheet(
+    sheetState: SheetState,
+    onRequestClose: () -> Unit,
+    modifier: Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onRequestClose,
+        sheetState = sheetState,
+        modifier = modifier,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
+    ) {
+        BackHandler(onBack = onRequestClose)
+        content()
+    }
+}
+
+/**
+ * 閉じてほしい、という求め。書きかけなら確かめに行き、空ならそのまま閉じる。
+ * どこかでシートが先に隠れてしまっても、確かめている間は見えるように戻す
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun rememberRequestClose(
+    sheetState: SheetState,
+    isDirty: () -> Boolean,
+    onConfirm: () -> Unit,
+    onClose: () -> Unit,
+): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val currentIsDirty by rememberUpdatedState(isDirty)
+    val currentOnConfirm by rememberUpdatedState(onConfirm)
+    val currentOnClose by rememberUpdatedState(onClose)
+    return remember(sheetState, scope) {
+        {
+            if (currentIsDirty()) {
+                currentOnConfirm()
+                if (sheetState.targetValue == SheetValue.Hidden) scope.launch { sheetState.show() }
+            } else {
+                currentOnClose()
+            }
+        }
+    }
 }
 
 /** 書きかけのあいだは、下へのスワイプで閉じさせず、[onBlocked] で確かめに行く */

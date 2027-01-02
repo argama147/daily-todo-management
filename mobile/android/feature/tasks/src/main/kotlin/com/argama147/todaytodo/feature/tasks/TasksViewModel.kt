@@ -55,6 +55,9 @@ class TasksViewModel @Inject constructor(
 
     /** 文字の保存の順番。あとの保存が成功したら、前の保存の失敗は伝えない */
     private var editCount = 0
+
+    /** 追加の失敗の番号。同じ中身の失敗が続いても、通知を見分ける */
+    private var addFailureCount = 0
     private val savedAt = mutableMapOf<Pair<TaskId, KClass<out TaskEdit>>, Int>()
 
     /** 削除した、または削除を頼まれたタスク。書きかけの文字は保存せずに捨てるので、入力に戻る通知を出さない */
@@ -231,7 +234,7 @@ class TasksViewModel @Inject constructor(
                 }
                 .onFailure { cause ->
                     val reason = (cause as? AppException)?.error ?: AppError.Unexpected
-                    notices.update { it.withAddFailure(TasksMessage.AddFailed(input, reason)) }
+                    notices.update { it.withAddFailure(TasksMessage.AddFailed(input, reason, ++addFailureCount)) }
                 }
         }
     }
