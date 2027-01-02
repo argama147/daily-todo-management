@@ -108,6 +108,31 @@ class TasksScreenshotTest {
         }
     }
 
+    /** 右下の＋。追加の応答を待っている仮のカード（「追加しています」）は、先頭に出る */
+    @Test
+    fun addButtonWithPendingCard() {
+        val base = content(DueCategory.TODAY)
+        val tabs = (base.tabs as TasksTabs.ByDue).let { due ->
+            due.copy(
+                tabs = due.tabs.map { tab ->
+                    if (tab.category != DueCategory.TODAY) {
+                        tab
+                    } else {
+                        tab.copy(cards = listOf(card("パンを買う", "買い物").copy(pending = true)) + tab.cards)
+                    }
+                },
+            )
+        }
+        capture("tasks_due_adding", base.copy(tabs = tabs, addLists = addLists))
+    }
+
+    /** リスト別にも、＋が出る */
+    @Test
+    fun listWithAddButton() =
+        capture("tasks_list_add_button", listContent(house, shopping).copy(addLists = addLists))
+
+    private val addLists = listOf(TaskList(TaskListId("家のこと"), "家のこと"), TaskList(TaskListId("買い物"), "買い物"))
+
     private val emptyDueTabs = TasksTabs.ByDue(DueCategory.entries.map { DueTab(it) }, DueCategory.TODAY)
 
     private fun content(tab: DueCategory) = TasksUiState.Content(
