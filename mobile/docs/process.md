@@ -98,7 +98,7 @@ flowchart LR
 2. **ブランチ:** `feature/mobile-<内容>`、`fix/mobile-<内容>`、`docs/mobile-<内容>`。@claude から動いた場合は今までどおり `claude/issue-<番号>-…`。
 3. **Draft PR:** Claude が作る PR はすべて Draft。impl.md テンプレート、`Closes #<仕様Issue>`、Assignees に argama147。画面が変わるときはスクリーンショットを付ける。
 4. **CI:** Draft のまま CI を通し、落ちたら Claude が直す。テストを飛ばしたり無効にしたりして通すことはしない。
-5. **レビューとマージ:** Draft の間に、CI、Copilot の指摘への答え、レビューの直し、本人への質問、スマホで試す（[android/README.md](../android/README.md#pr-のブランチをスマホで試す)）までを済ませる。全部済んだら Claude Duet が Ready for review にして知らせ、本人が最終チェックしてマージする（P6、2027-01-02 に変更）。マージの形は今までどおりマージコミット。
+5. **レビューとマージ:** Draft の間に、CI、Copilot の指摘への答え、レビューの直し、本人への質問、画面や動きを変えた PR ならスマホで試す（文書・CI だけの PR は試さない。[android/README.md](../android/README.md#pr-のブランチをスマホで試す)）までを済ませる。全部済んだら Claude Duet が Ready for review にして知らせ、本人が最終チェックしてマージする（P6、2027-01-02 に変更）。マージの形は今までどおりマージコミット。
 6. **仕様が変わるとき:** 実装中に仕様の変更が要ると分かったら、PR で決めずに仕様Issueと仕様の文書に戻す。
 
 Web版のメンテナンスはモバイル版と別に進めるので、mobile ラベルのない Issue はモバイル版の作業に含めません。BFF は最初から Cloudflare に作るので（P11）、その Issue には bff を付けて区別します。
