@@ -133,6 +133,16 @@ class TaskDetailScreenshotTest {
         ),
     )
 
+    /** リストが21個あるとき。見出しは上に残り、行だけがスクロールし、いまのリスト（13番目）が見える */
+    @Test
+    fun listSheetManyLists() {
+        val lists = (1..21).map { TaskList(TaskListId("list$it"), "リスト$it") }
+        captureSheet(
+            "taskdetail_list_sheet_many",
+            content(cleaning.copy(listId = TaskListId("list13")), lists = lists),
+        )
+    }
+
     private val twoSubtasks = listOf(
         RelatedTask("換気扇を洗う", LocalDate(2027, 1, 4), completed = false),
         RelatedTask("窓をふく", null, completed = true),
@@ -145,14 +155,15 @@ class TaskDetailScreenshotTest {
         editing: TextEdit? = null,
         retained: List<TextEdit> = emptyList(),
         completedAt: LocalDateTime? = null,
-    ) = Content(
-        task = task,
-        listTitle = "家のこと",
-        lists = listOf(
+        lists: List<TaskList> = listOf(
             TaskList(TaskListId("work"), "仕事"),
             TaskList(task.listId, "家のこと"),
             TaskList(TaskListId("shopping"), "買い物"),
         ),
+    ) = Content(
+        task = task,
+        listTitle = "家のこと",
+        lists = lists,
         today = today,
         nextWeek = LocalDate(2027, 1, 4),
         updatedAt = LocalDateTime(2026, 12, 28, 21, 40),

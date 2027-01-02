@@ -2,6 +2,7 @@ package com.argama147.todaytodo.feature.tasks
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.argama147.todo.shared.data.DeleteOutcome
 import com.argama147.todo.shared.data.SettingsRepository
 import com.argama147.todo.shared.data.TaskRepository
 import com.argama147.todo.shared.data.TaskSnapshot
@@ -58,6 +59,9 @@ class TasksViewModel @Inject constructor(
 
     /** 削除した、または削除を頼まれたタスク。書きかけの文字は保存せずに捨てるので、入力に戻る通知を出さない */
     private val deleted = mutableSetOf<TaskId>()
+
+    /** 削除を待つ間に、詳細から渡された操作が失敗した。「元に戻す」で戻ったときだけ伝える */
+    private val heldFailures = mutableMapOf<TaskId, MutableList<TasksMessage.OperationFailed>>()
 
     val uiState: StateFlow<TasksUiState> = combine(
         settingsRepository.settings,
@@ -139,7 +143,7 @@ class TasksViewModel @Inject constructor(
                     notices.update { it.showing(reopened) }
                 }
             }
-            operate(if (completed) TaskAction.COMPLETE else TaskAction.REOPEN) {
+            operate(if (completed) TaskAction.COMPLETE else TaskAction.REOPEN, resultOf = taskId) {
                 taskRepository.editTask(taskId, TaskEdit.Completion(completed))
             }
         }
@@ -178,7 +182,13 @@ class TasksViewModel @Inject constructor(
     fun onOperationWatched(taskId: TaskId, operation: WatchedOperation, outcome: Deferred<Result<Task>>) {
         viewModelScope.launch {
             outcome.await().onFailure { cause ->
-                if (taskId !in deleted) notices.update { it.showing(operationFailed(operation.action, cause)) }
+                val failure = operationFailed(operation.action, cause)
+                if (taskId in deleted) {
+                    // 削除の「元に戻す」を待っている間の失敗。戻したときに伝える。削除が終われば捨てる
+                    heldFailures.getOrPut(taskId) { mutableListOf() } += failure
+                } else {
+                    notices.update { it.failing(failure) }
+                }
             }
         }
     }
@@ -191,11 +201,18 @@ class TasksViewModel @Inject constructor(
         deleted += taskId
         notices.update { it.withoutEditsOf(taskId).showingDeleted(TasksMessage.Deleted(taskId, title, subtaskCount)) }
         viewModelScope.launch {
-            taskRepository.deleteTask(taskId).onFailure { cause ->
-                // カードは TaskRepository が一覧に戻す。この削除の「元に戻す」だけを消し、ほかの削除には触れない
-                deleted -= taskId
-                notices.update { it.withoutDeleted(taskId).showing(operationFailed(TaskAction.DELETE, cause)) }
-            }
+            taskRepository.deleteTask(taskId)
+                .onSuccess { outcome ->
+                    // 終わった。undoableDeletes に一度も入らなかったときも、「元に戻す」を消す
+                    notices.update { it.withoutDeleted(taskId) }
+                    if (outcome == DeleteOutcome.DELETED) heldFailures -= taskId else releaseHeld(taskId)
+                }
+                .onFailure { cause ->
+                    // カードは TaskRepository が一覧に戻す。この削除の「元に戻す」だけを消し、ほかの削除には触れない
+                    deleted -= taskId
+                    notices.update { it.withoutDeleted(taskId).failing(operationFailed(TaskAction.DELETE, cause)) }
+                    releaseHeld(taskId)
+                }
         }
     }
 
@@ -204,6 +221,14 @@ class TasksViewModel @Inject constructor(
         taskRepository.undoDelete(taskId)
         deleted -= taskId
         notices.update { it.withoutDeleted(taskId) }
+        releaseHeld(taskId)
+    }
+
+    /** 削除を待つ間に届いた失敗を、タスクが戻ったので伝える */
+    private fun releaseHeld(taskId: TaskId) {
+        deleted -= taskId
+        val held = heldFailures.remove(taskId).orEmpty()
+        if (held.isNotEmpty()) notices.update { held.fold(it) { notices, failure -> notices.failing(failure) } }
     }
 
     private fun titleOf(taskId: TaskId) =
@@ -230,9 +255,13 @@ class TasksViewModel @Inject constructor(
     }
 
     /** 失敗したら TaskRepository が一覧を元に戻すので、理由だけを伝える */
-    private fun operate(action: TaskAction, block: suspend () -> Result<Task>) {
+    private fun operate(action: TaskAction, resultOf: TaskId? = null, block: suspend () -> Result<Task>) {
         viewModelScope.launch {
-            block().onFailure { cause -> notices.update { it.showing(operationFailed(action, cause)) } }
+            block().onFailure { cause ->
+                // 完了と未完了に戻すは、失敗したら「完了しました」「戻しました」を出さず、失敗だけを伝える
+                val failure = operationFailed(action, cause)
+                notices.update { (if (resultOf != null) it.withoutResultOf(resultOf) else it).failing(failure) }
+            }
         }
     }
 
@@ -277,16 +306,30 @@ private fun reopenedMessage(task: Task, viewMode: ViewMode, date: DeviceDate): T
  * 1. 削除の「元に戻す」（[urgent]）。5秒しかないので、すぐ出す
  * 2. 文字を持った [TasksMessage.EditFailed]。消さずに、1. が閉じた後に出す。ほかの通知で上書きしない。
  *    文字の保存の失敗は、タスクごとに1つにまとめる
- * 3. ほかの通知。あとから来たものに入れ替わる
+ * 3. 操作の失敗（[TasksMessage.OperationFailed]）。消さずに、2. が閉じた後に、来た順に出す。同じ失敗が続いたら1つ
+ * 4. ほかの通知。あとから来たものに入れ替わる
  */
 private data class Notices(
     val edits: List<TasksMessage.EditFailed> = emptyList(),
     val urgent: TasksMessage.Deleted? = null,
+    val failures: List<TasksMessage.OperationFailed> = emptyList(),
     val other: TasksMessage? = null,
 ) {
-    val shown: TasksMessage? get() = urgent ?: edits.firstOrNull() ?: other
+    val shown: TasksMessage? get() = urgent ?: edits.firstOrNull() ?: failures.firstOrNull() ?: other
 
     fun showing(message: TasksMessage) = copy(other = message)
+
+    /** 操作の失敗。後から来た通知で消さず、順に出す。待っている最後と同じ失敗は足さない */
+    fun failing(message: TasksMessage.OperationFailed) =
+        if (failures.lastOrNull() == message) this else copy(failures = failures + message)
+
+    /** 完了・未完了に戻すが失敗した。成功の通知は出さない */
+    fun withoutResultOf(taskId: TaskId) = copy(
+        other = other.takeUnless {
+            (it is TasksMessage.Completed && it.taskId == taskId) ||
+                (it is TasksMessage.Reopened && it.taskId == taskId)
+        },
+    )
 
     /** 続けて削除したときは、最後の1件だけを出す */
     fun showingDeleted(message: TasksMessage.Deleted) = copy(urgent = message)
@@ -322,6 +365,7 @@ private data class Notices(
     fun dismissed() = when {
         urgent != null -> copy(urgent = null)
         edits.isNotEmpty() -> copy(edits = edits.drop(1))
+        failures.isNotEmpty() -> copy(failures = failures.drop(1))
         else -> copy(other = null)
     }
 }

@@ -1,5 +1,6 @@
 plugins {
     id("todo.android.application")
+    id("todo.android.junit5")
 }
 
 android {
@@ -29,4 +30,7 @@ dependencies {
     // 画面の切り替えは app がまとめる
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.androidx.navigation3.ui)
+
+    // 詳細を閉じたときの、一覧への渡す順を確かめる
+    testImplementation(project(":core:testing"))
 }

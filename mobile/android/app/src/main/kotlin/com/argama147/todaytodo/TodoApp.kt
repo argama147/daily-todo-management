@@ -70,12 +70,13 @@ internal fun TodoApp() {
 }
 
 /** 詳細の閉じ方を、一覧への頼みごとにする。書きかけの文字を先に送り、完了は後 */
-private fun Channel<TasksCommand>.sendAll(taskId: TaskId, result: DetailResult) {
+internal fun Channel<TasksCommand>.sendAll(taskId: TaskId, result: DetailResult) {
     result.delete?.let { trySend(TasksCommand.Delete(taskId, it.title, it.subtaskCount)) }
     // 先に、保存できた文字を伝える。そのあとに始めた保存の失敗だけを、一覧が伝える
     result.savedEdits.forEach { trySend(TasksCommand.EditSaved(taskId, it)) }
-    result.pendingEdits.forEach { trySend(TasksCommand.SaveEdit(taskId, it)) }
+    // 一覧は渡された順を保存の順とみなす。先に始めた送っている最中の保存を渡し、そのあとに書きかけを送る
     result.savingEdits.forEach { trySend(TasksCommand.WatchEdit(taskId, it.edit, it.outcome)) }
+    result.pendingEdits.forEach { trySend(TasksCommand.SaveEdit(taskId, it)) }
     result.operations.forEach { trySend(TasksCommand.WatchOperation(taskId, it.operation.toWatched(), it.outcome)) }
     if (result.completed) trySend(TasksCommand.Complete(taskId))
 }

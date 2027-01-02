@@ -1,13 +1,22 @@
 package com.argama147.todaytodo.feature.taskdetail
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import com.argama147.todaytodo.core.designsystem.TodoTheme
 import com.argama147.todaytodo.core.testing.FakeTaskRepository
 import com.argama147.todaytodo.core.testing.TEST_LIST
@@ -190,6 +199,42 @@ class TaskDetailScreenTest {
         compose.onNodeWithText("移すリストを選ぶ").assertDoesNotExist()
     }
 
+    /** リストが21個あっても、最後のリストまでスクロールして選べる（シートは画面に入りきらない） */
+    @Test
+    fun manyLists_canScrollToLastAndMove() {
+        val lists = (1..21).map { TaskList(TaskListId("list$it"), "リスト$it") }
+        repository.snapshot.value = testSnapshot(
+            testTask("cleaning", title = "大掃除", due = today).copy(listId = TaskListId("list1")),
+            lists = lists,
+        )
+        show()
+
+        compose.onNodeWithContentDescription("リストを移す。いまはリスト1").performClick()
+        compose.onNodeWithContentDescription("リスト21").assertDoesNotExist()
+        compose.onNodeWithTag(LIST_SHEET_ROWS_TAG).performScrollToNode(hasContentDescription("リスト21"))
+        compose.onNodeWithContentDescription("リスト21").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(TaskCall.Move(TaskId("cleaning"), null, TaskListId("list21"))), repository.calls)
+    }
+
+    /** メモの URL を押しても、編集は始まらない。ブラウザで開くだけ（それ以外の所を押すと編集が始まる） */
+    @Test
+    fun notesUrl_tap_doesNotStartEditing() {
+        repository.snapshot.value = testSnapshot(
+            testTask("cleaning", title = "大掃除", due = today).copy(notes = "https://example.com/estimate"),
+        )
+        show()
+
+        compose.onNodeWithText("https://example.com/estimate").performTouchInput { click(Offset(20f, height / 2f)) }
+        compose.waitForIdle()
+
+        assertEquals(listOf("https://example.com/estimate"), openedUris)
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
+
+    private val openedUris = mutableListOf<String>()
+
     private fun useTwoLists() {
         repository.snapshot.value = testSnapshot(
             testTask("cleaning", title = "大掃除", due = today).copy(notes = "窓と換気扇"),
@@ -204,14 +249,21 @@ class TaskDetailScreenTest {
             repository = repository,
             dateSource = { DetailDate(today, TimeZone.UTC) },
         )
+        val uriHandler = object : UriHandler {
+            override fun openUri(uri: String) {
+                openedUris += uri
+            }
+        }
         compose.setContent {
-            TodoTheme(dynamicColor = false) {
-                TaskDetailRoute(
-                    taskId = "cleaning",
-                    drafts = emptyList(),
-                    onClose = { closes += it },
-                    viewModel = viewModel,
-                )
+            CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+                TodoTheme(dynamicColor = false) {
+                    TaskDetailRoute(
+                        taskId = "cleaning",
+                        drafts = emptyList(),
+                        onClose = { closes += it },
+                        viewModel = viewModel,
+                    )
+                }
             }
         }
     }

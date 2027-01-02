@@ -490,6 +490,7 @@ class TasksViewModelTest {
             content(viewModel).message,
         )
 
+        viewModel.onMessageShown()
         viewModel.onTaskMoved(seeds.id, previousId = null)
         assertEquals(
             TasksMessage.OperationFailed(TaskAction.REORDER, AppError.Network),
@@ -547,6 +548,7 @@ class TasksViewModelTest {
             viewModel.onOperationWatched(milk.id, operation, CompletableDeferred(failure))
 
             assertEquals(TasksMessage.OperationFailed(action, AppError.Unavailable), content(viewModel).message)
+            viewModel.onMessageShown()
         }
     }
 

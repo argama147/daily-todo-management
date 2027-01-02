@@ -47,6 +47,9 @@ class FakeTaskRepository(initial: TaskSnapshot? = null) : TaskRepository {
      */
     var moveGate: CompletableDeferred<AppError?>? = null
 
+    /** false にすると、削除したタスクを [TaskSnapshot.undoableDeletes] に入れない（取り消せる間がなかった場合） */
+    var listDeletesAsUndoable = true
+
     private val pendingDeletes = mutableMapOf<TaskId, CompletableDeferred<Result<DeleteOutcome>>>()
     private var createdCount = 0
 
@@ -132,7 +135,8 @@ class FakeTaskRepository(initial: TaskSnapshot? = null) : TaskRepository {
         pendingDeletes[taskId] = pending
         val subtasks = allTasks().filter { it.parentId == taskId }
         updateSnapshot {
-            it.copy(tasks = it.tasks - task - subtasks.toSet(), undoableDeletes = it.undoableDeletes + task)
+            val undoable = if (listDeletesAsUndoable) it.undoableDeletes + task else it.undoableDeletes
+            it.copy(tasks = it.tasks - task - subtasks.toSet(), undoableDeletes = undoable)
         }
 
         val result = pending.await()

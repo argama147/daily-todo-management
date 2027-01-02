@@ -201,7 +201,12 @@ class TaskDetailViewModel @AssistedInject constructor(
         val subtaskCount = repository.snapshot.value?.tasks.orEmpty().count { it.parentId == task.id }
         editing.value = null
         retained.value = emptyList()
-        closeEvents.trySend(DetailResult(delete = DeletedTask(task.title, subtaskCount)))
+        // 送っている最中の期限などは、「元に戻す」で戻ったときに失敗が分かるよう、一覧へ渡す。文字の書きかけは捨てる
+        val result = DetailResult(
+            operations = operations.filter { it.outcome.isActive || it.isRevertFailure() },
+            delete = DeletedTask(task.title, subtaskCount),
+        )
+        closeEvents.trySend(result)
     }
 
     /** 丸ボタン。未完了なら、一覧に戻って完了にする。完了済みなら、未完了に戻して詳細のまま（S3） */
@@ -223,7 +228,8 @@ class TaskDetailViewModel @AssistedInject constructor(
         val result = DetailResult(
             pendingEdits = pendingEdits(),
             completed = completed,
-            savingEdits = saving.filter { it.outcome.isActive },
+            // まだ結果を反映していない保存はすべて渡す。終わっていても、渡した順が保存の順になる
+            savingEdits = saving.toList(),
             operations = operations.filter { it.outcome.isActive || it.isRevertFailure() },
             savedEdits = savedEdits.toList(),
         )
