@@ -47,7 +47,8 @@ import kotlinx.datetime.LocalDate
 private const val CHEVRON_OPEN_DEGREES = 90f
 
 /** 並び順のボタンは、押せる範囲の分だけ上に余白を持つので、一覧の余白を減らす */
-private val ListPaddingWithMenu = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 12.dp)
+private val ListPaddingWithMenu =
+    PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 12.dp + AddButtonClearance)
 
 /** サブタスク1段分の字下げ */
 private val IndentPerDepth = 32.dp
@@ -64,6 +65,7 @@ internal fun ListPage(
     val listState = rememberLazyListState()
     val reorder = rememberReorderState(tab.active, listState, onMove = actions.moveTask)
     val canReorder = tab.sortOrder == ListSortOrder.MANUAL
+    ScrollToTopOnNewFirst(listState, tab.active.firstOrNull()?.task?.id)
     LazyColumn(
         modifier = Modifier.fillMaxSize().reorderable(reorder, enabled = canReorder),
         state = listState,
@@ -89,7 +91,13 @@ internal fun ListPage(
                     .graphicsLayer { translationY = reorder.offsetOf(id) }
                     .padding(start = IndentPerDepth * card.depth),
                 dragged = reorder.isDragged(id),
-                accessibilityActions = if (canReorder) moveActions(tab.active, id, actions.moveTask) else emptyList(),
+                accessibilityActions = if (canReorder &&
+                    !card.pending
+                ) {
+                    moveActions(tab.active, id, actions.moveTask)
+                } else {
+                    emptyList()
+                },
             )
         }
         if (tab.completed.isNotEmpty()) {

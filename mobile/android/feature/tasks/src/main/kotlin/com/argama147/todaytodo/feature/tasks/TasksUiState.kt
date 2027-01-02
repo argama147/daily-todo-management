@@ -32,6 +32,10 @@ sealed interface TasksUiState {
         val truncated: Boolean = false,
         val refreshing: RefreshTrigger? = null,
         val message: TasksMessage? = null,
+        /** ＋で追加できるリスト。選択中のフィルターセットで絞ったもの */
+        val addLists: List<TaskList> = emptyList(),
+        /** 前回追加したリスト（S4）。期限別で追加するときの、はじめのリスト */
+        val lastAddedList: TaskListId? = null,
     ) : TasksUiState
 }
 
@@ -87,6 +91,8 @@ data class TaskCardState(
     val completedOn: LocalDate? = null,
     /** 字下げの深さ。サブタスクは 1 から */
     val depth: Int = 0,
+    /** 追加の応答を待っている仮のカード。タップも丸ボタンも並べ替えも効かない */
+    val pending: Boolean = false,
 )
 
 /** 更新を始めたきっかけ。見せ方が変わる */
@@ -130,9 +136,31 @@ sealed interface TasksMessage {
      */
     data class Deleted(val taskId: TaskId, val title: String, val subtaskCount: Int) : TasksMessage
 
+    /**
+     * 追加できた。5秒だけ、どこにあるかを伝え、「開く」を出す（S5）。
+     * 続けて追加したら、最後の1件だけ出す
+     */
+    data class Added(val taskId: TaskId, val place: AddedPlace) : TasksMessage
+
+    /**
+     * 追加できなかった。押すまで残し、「入力に戻る」で、入力した中身のままシートを開き直す。
+     * 続けて失敗したら、失敗した順に1件ずつ出す
+     */
+    data class AddFailed(val input: NewTask, val reason: AppError) : TasksMessage
+
     /** 操作が失敗し、一覧は元に戻った */
     data class OperationFailed(val operation: TaskAction, val reason: AppError) : TasksMessage
 }
 
 /** 一覧画面でタスクにできる操作 */
 enum class TaskAction { COMPLETE, REOPEN, REORDER, DELETE, MOVE_LIST, CHANGE_DUE, REVERT }
+
+/** 追加したタスクがある所。期限別では区分、リスト別ではリスト名 */
+sealed interface AddedPlace {
+    data class Category(val category: DueCategory) : AddedPlace
+
+    data class ListName(val title: String) : AddedPlace
+}
+
+/** 追加のシートに入力した中身。送るとき、失敗して開き直すときに持ち回る */
+data class NewTask(val title: String, val notes: String?, val due: LocalDate?, val listId: TaskListId)

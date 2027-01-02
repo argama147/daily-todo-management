@@ -412,9 +412,9 @@ class TasksViewModelTest {
         assertNull(content(viewModel).message)
     }
 
-    /** 文字の保存と完了が両方とも失敗したら、文字の通知を先に出し、閉じた後に完了の失敗を伝える */
+    /** 文字の保存と完了が両方とも失敗したら、操作の失敗を先に出し、閉じた後に文字の通知を出す */
     @Test
-    fun editAndCompleteFailures_showEditFirstThenCompletion() = runTest {
+    fun editAndCompleteFailures_showCompletionFirstThenEdit() = runTest {
         val viewModel = viewModel()
         tasks.failure = AppError.Network
 
@@ -422,24 +422,21 @@ class TasksViewModelTest {
         viewModel.onCompletedChanged(milk.id, completed = true)
 
         val editFailed = TasksMessage.EditFailed(milk.id, "milk", listOf(TaskEdit.Notes("2本")), AppError.Network)
-        assertEquals(editFailed, content(viewModel).message)
-        viewModel.onMessageShown()
         assertEquals(TasksMessage.OperationFailed(TaskAction.COMPLETE, AppError.Network), content(viewModel).message)
+        viewModel.onMessageShown()
+        assertEquals(editFailed, content(viewModel).message)
     }
 
-    /** 完了の失敗が先に届いても、文字の通知が先に出る */
+    /** 文字の通知が先に届いても、操作の失敗が先に出る */
     @Test
-    fun completeFailureFirst_stillShowsEditFirst() = runTest {
+    fun editFailureFirst_stillShowsCompletionFirst() = runTest {
         val viewModel = viewModel()
         tasks.failure = AppError.Network
 
-        viewModel.onCompletedChanged(milk.id, completed = true)
         viewModel.onEditSubmitted(milk.id, TaskEdit.Notes("2本"))
+        viewModel.onCompletedChanged(milk.id, completed = true)
 
-        assertEquals(
-            TasksMessage.EditFailed(milk.id, "milk", listOf(TaskEdit.Notes("2本")), AppError.Network),
-            content(viewModel).message,
-        )
+        assertEquals(TasksMessage.OperationFailed(TaskAction.COMPLETE, AppError.Network), content(viewModel).message)
     }
 
     /** 更新の失敗など、ほかの通知では、文字を持った通知を上書きしない */
@@ -448,9 +445,12 @@ class TasksViewModelTest {
         val viewModel = viewModel()
         tasks.failure = AppError.Network
         viewModel.onEditSubmitted(milk.id, TaskEdit.Title("牛乳を買う"))
+        tasks.failure = null
 
         viewModel.onCompletedChanged(seeds.id, completed = true)
 
+        assertInstanceOf(TasksMessage.Completed::class.java, content(viewModel).message)
+        viewModel.onMessageShown()
         assertEquals(
             TasksMessage.EditFailed(milk.id, "milk", listOf(TaskEdit.Title("牛乳を買う")), AppError.Network),
             content(viewModel).message,

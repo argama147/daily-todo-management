@@ -5,6 +5,7 @@ import com.argama147.todo.shared.model.AppSettings
 import com.argama147.todo.shared.model.DueCategory
 import com.argama147.todo.shared.model.Task
 import com.argama147.todo.shared.model.TaskCategorizer
+import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskList
 import com.argama147.todo.shared.model.ViewMode
 import kotlinx.datetime.toLocalDateTime
@@ -19,12 +20,18 @@ internal fun tabsWithoutTasks(settings: AppSettings): TasksTabs = when (settings
 internal fun tabsOf(settings: AppSettings, snapshot: TaskSnapshot, date: DeviceDate): TasksTabs {
     val lists = settings.filterSets.selected.filter(snapshot.lists)
     return when (settings.viewMode) {
-        ViewMode.BY_DUE -> dueTabs(settings, lists, snapshot.tasks, date)
-        ViewMode.BY_LIST -> listTabs(settings, lists, snapshot.tasks, date)
+        ViewMode.BY_DUE -> dueTabs(settings, lists, snapshot.tasks, date, snapshot.creatingTaskIds)
+        ViewMode.BY_LIST -> listTabs(settings, lists, snapshot.tasks, date, snapshot.creatingTaskIds)
     }
 }
 
-private fun dueTabs(settings: AppSettings, lists: List<TaskList>, tasks: List<Task>, date: DeviceDate): TasksTabs {
+private fun dueTabs(
+    settings: AppSettings,
+    lists: List<TaskList>,
+    tasks: List<Task>,
+    date: DeviceDate,
+    creating: Set<TaskId>,
+): TasksTabs {
     val listTitles = lists.associate { it.id to it.title }
     val groups = TaskCategorizer.groupByDue(lists, tasks, date.today, date.timeZone)
         .associate { it.category to it.tasks }
@@ -34,7 +41,12 @@ private fun dueTabs(settings: AppSettings, lists: List<TaskList>, tasks: List<Ta
             DueTab(
                 category = category,
                 cards = groups.getValue(category).map { task ->
-                    TaskCardState(task, listTitle = listTitles.getValue(task.listId), dueLabel = dueLabel)
+                    TaskCardState(
+                        task,
+                        listTitle = listTitles.getValue(task.listId),
+                        dueLabel = dueLabel,
+                        pending = task.id in creating,
+                    )
                 },
             )
         },
@@ -43,7 +55,13 @@ private fun dueTabs(settings: AppSettings, lists: List<TaskList>, tasks: List<Ta
     )
 }
 
-private fun listTabs(settings: AppSettings, lists: List<TaskList>, tasks: List<Task>, date: DeviceDate): TasksTabs =
+private fun listTabs(
+    settings: AppSettings,
+    lists: List<TaskList>,
+    tasks: List<Task>,
+    date: DeviceDate,
+    creating: Set<TaskId>,
+): TasksTabs =
     TasksTabs.ByList(
         tabs = TaskCategorizer.groupByList(lists, tasks, settings.sortOrders).map { group ->
             ListTab(
@@ -51,7 +69,12 @@ private fun listTabs(settings: AppSettings, lists: List<TaskList>, tasks: List<T
                 sortOrder = group.sortOrder,
                 active = group.activeTasks.map { (task, depth) ->
                     val category = TaskCategorizer.categoryOf(task, date.today, date.timeZone)
-                    TaskCardState(task, dueLabel = category.takeUnless { it == DueCategory.NO_DEADLINE }, depth = depth)
+                    TaskCardState(
+                        task,
+                        dueLabel = category.takeUnless { it == DueCategory.NO_DEADLINE },
+                        depth = depth,
+                        pending = task.id in creating,
+                    )
                 },
                 completed = group.completedTasks.map { task ->
                     TaskCardState(task, completedOn = task.completedAt?.toLocalDateTime(date.timeZone)?.date)

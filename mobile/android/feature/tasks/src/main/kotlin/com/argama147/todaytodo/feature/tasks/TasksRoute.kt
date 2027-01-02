@@ -17,15 +17,21 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.argama147.todo.shared.model.TaskEdit
 import com.argama147.todo.shared.model.TaskId
+import com.argama147.todo.shared.model.TaskListId
 import kotlinx.coroutines.flow.Flow
+import kotlinx.datetime.LocalDate
 
 /** 一覧画面の入口。画面の切り替えは app がまとめる。 */
 @Composable
 fun TasksRoute(
     onOpenTask: (TaskId) -> Unit,
     onReopenDetail: (TaskId, List<TaskEdit>) -> Unit,
+    onAddTask: (due: LocalDate?, listId: TaskListId) -> Unit,
+    onReopenAdd: (NewTask) -> Unit,
     commands: Flow<TasksCommand>,
     modifier: Modifier = Modifier,
+    /** 追加のシートが開いている間は、通知を出さずに待たせる。閉じた後に出す */
+    holdMessages: Boolean = false,
     viewModel: TasksViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -43,6 +49,11 @@ fun TasksRoute(
             moveTask = viewModel::onTaskMoved,
             messageShown = viewModel::onMessageShown,
             openTask = { onOpenTask(it) },
+            addTask = { onAddTask(it.due, it.listId) },
+            reopenAdd = {
+                viewModel.onMessageShown()
+                onReopenAdd(it)
+            },
             reopenDetail = { taskId, edits ->
                 viewModel.onMessageShown()
                 onReopenDetail(taskId, edits)
@@ -65,12 +76,14 @@ fun TasksRoute(
                 is TasksCommand.Delete ->
                     viewModel.onDeleteRequested(command.taskId, command.title, command.subtaskCount)
 
+                is TasksCommand.Create -> viewModel.onCreateRequested(command.task)
+
                 is TasksCommand.Complete -> viewModel.onCompletedChanged(command.taskId, completed = true)
             }
         }
     }
     DateChangeEffect(viewModel)
-    TasksScreen(state, actions, modifier)
+    TasksScreen(state, actions, modifier, holdMessages)
 }
 
 /** 日付が変わったかもしれないときに知らせる。Web版の1分ごとの確認の代わり（W12） */

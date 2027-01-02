@@ -108,7 +108,10 @@ internal class ReorderState(
         val top = y + listState.layoutInfo.viewportStartOffset
         val item = listState.layoutInfo.visibleItemsInfo
             .firstOrNull { top >= it.offset && top < it.offset + it.size } ?: return false
-        val id = cards.firstOrNull { it.task.id.value == item.key }?.task?.id ?: return false
+        val card = cards.firstOrNull { it.task.id.value == item.key } ?: return false
+        // 応答を待っている仮のカードは、ID が替わるので動かせない
+        if (card.pending) return false
+        val id = card.task.id
         order = cards.map { it.task.id }
         draggedTop = item.offset.toFloat()
         draggedId = id

@@ -24,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,8 +51,12 @@ internal fun TaskCard(
     val task = card.task
     val completed = task.status == TaskStatus.COMPLETED
     val elevation by animateDpAsState(if (dragged) 6.dp else 0.dp, label = "card-elevation")
+    val pending = card.pending
+    val pendingDescription = stringResource(R.string.tasks_adding)
     Card(
         onClick = onClick,
+        // 応答を待っている間は、タップしても開かない。もうすぐ ID が替わるため
+        enabled = !pending,
         colors = if (dragged) draggedCardColors() else taskCardColors(),
         elevation = CardDefaults.cardElevation(defaultElevation = elevation),
         modifier = modifier.fillMaxWidth(),
@@ -64,7 +69,10 @@ internal fun TaskCard(
                 today,
                 modifier = Modifier
                     .weight(1f)
-                    .semantics(mergeDescendants = true) { customActions = accessibilityActions },
+                    .semantics(mergeDescendants = true) {
+                        customActions = if (pending) emptyList() else accessibilityActions
+                        if (pending) stateDescription = pendingDescription
+                    },
             )
         }
     }
@@ -75,7 +83,7 @@ internal fun TaskCard(
 private fun CompletionButton(card: TaskCardState, completed: Boolean, onCompletedChange: (Boolean) -> Unit) {
     val title = card.task.title.ifBlank { stringResource(R.string.tasks_untitled) }
     val colors = MaterialTheme.colorScheme
-    IconButton(onClick = { onCompletedChange(!completed) }) {
+    IconButton(onClick = { onCompletedChange(!completed) }, enabled = !card.pending) {
         Icon(
             painter = painterResource(if (completed) R.drawable.ic_check_circle else R.drawable.ic_circle),
             contentDescription = stringResource(

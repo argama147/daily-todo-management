@@ -217,6 +217,35 @@ class TasksViewModel @Inject constructor(
         }
     }
 
+    /**
+     * ＋のシートで「追加」を押した。シートはもう閉じているので、送るのも結果を伝えるのも一覧がする（U3）。
+     * 受け付けられたときだけ、追加したリストを覚える（S4）。失敗したら、入力した中身を通知に持たせる
+     */
+    fun onCreateRequested(input: NewTask) {
+        viewModelScope.launch {
+            taskRepository.createTask(input.listId, input.title, input.notes, input.due)
+                .onSuccess { task ->
+                    settingsRepository.update { it.copy(lastAddedList = input.listId) }
+                    val place = addedPlace(task)
+                    notices.update { it.withAdded(TasksMessage.Added(task.id, place)) }
+                }
+                .onFailure { cause ->
+                    val reason = (cause as? AppException)?.error ?: AppError.Unexpected
+                    notices.update { it.withAddFailure(TasksMessage.AddFailed(input, reason)) }
+                }
+        }
+    }
+
+    /** 追加したタスクがある所。期限別なら区分、リスト別ならリスト名 */
+    private suspend fun addedPlace(task: Task): AddedPlace {
+        if (settingsRepository.settings.first().viewMode == ViewMode.BY_DUE) {
+            val today = date.value
+            TaskCategorizer.categoryOf(task, today.today, today.timeZone)?.let { return AddedPlace.Category(it) }
+        }
+        val listTitle = taskRepository.snapshot.value?.lists?.firstOrNull { it.id == task.listId }?.title.orEmpty()
+        return AddedPlace.ListName(listTitle)
+    }
+
     /** 削除の通知の「元に戻す」。書きかけの文字は戻らない */
     fun onDeleteUndone(taskId: TaskId) {
         val restored = taskRepository.undoDelete(taskId)
@@ -303,26 +332,36 @@ private fun reopenedMessage(task: Task, viewMode: ViewMode, date: DeviceDate): T
 }
 
 /**
- * 出す通知と、待っている通知。順番は次のとおり。
+ * 出す通知と、待っている通知。順番は次のとおり（2027-01-02 に変更）。
  * 1. 削除の「元に戻す」（[urgent]）。5秒しかないので、すぐ出す
- * 2. 文字を持った [TasksMessage.EditFailed]。消さずに、1. が閉じた後に出す。ほかの通知で上書きしない。
- *    文字の保存の失敗は、タスクごとに1つにまとめる
- * 3. 操作の失敗（[TasksMessage.OperationFailed]）。消さずに、2. が閉じた後に、来た順に出す。同じ失敗が続いたら1つ
- * 4. ほかの通知。あとから来たものに入れ替わる
+ * 2. 操作の失敗（[TasksMessage.OperationFailed]）。消さずに、来た順に出す。同じ失敗が続いたら1つ
+ * 3. ほかの通知（完了、更新の失敗など）。あとから来たものに入れ替わる
+ * 4. 追加できた（[added]）。最後の1件だけ。2. と 3. を上書きせず、その後に出す
+ * 5. 入力した中身を持つ通知。押すまで残し、1〜4 が来たらそちらを先に出して、終わった後にまた出す。
+ *    文字の保存の失敗（[edits]）は、タスクごとに1つにまとめる。追加の失敗（[addFailures]）は、失敗した順に1件ずつ
  */
 private data class Notices(
-    val edits: List<TasksMessage.EditFailed> = emptyList(),
     val urgent: TasksMessage.Deleted? = null,
     val failures: List<TasksMessage.OperationFailed> = emptyList(),
     val other: TasksMessage? = null,
+    val added: TasksMessage.Added? = null,
+    val edits: List<TasksMessage.EditFailed> = emptyList(),
+    val addFailures: List<TasksMessage.AddFailed> = emptyList(),
 ) {
-    val shown: TasksMessage? get() = urgent ?: edits.firstOrNull() ?: failures.firstOrNull() ?: other
+    val shown: TasksMessage?
+        get() = urgent ?: failures.firstOrNull() ?: other ?: added ?: edits.firstOrNull() ?: addFailures.firstOrNull()
 
     fun showing(message: TasksMessage) = copy(other = message)
 
     /** 操作の失敗。後から来た通知で消さず、順に出す。待っている最後と同じ失敗は足さない */
     fun failing(message: TasksMessage.OperationFailed) =
         if (failures.lastOrNull() == message) this else copy(failures = failures + message)
+
+    /** 追加できた。続けて追加したら、最後の1件だけにする */
+    fun withAdded(message: TasksMessage.Added) = copy(added = message)
+
+    /** 追加できなかった。消さずに、失敗した順に出す */
+    fun withAddFailure(message: TasksMessage.AddFailed) = copy(addFailures = addFailures + message)
 
     /** 完了・未完了に戻すが失敗した。成功の通知は出さない */
     fun withoutResultOf(taskId: TaskId) = copy(
@@ -363,11 +402,14 @@ private data class Notices(
         return copy(edits = edits.map { if (it === existing) merged else it })
     }
 
+    /** いま出ている通知だけを消す。待っているものは残す */
     fun dismissed() = when {
         urgent != null -> copy(urgent = null)
-        edits.isNotEmpty() -> copy(edits = edits.drop(1))
         failures.isNotEmpty() -> copy(failures = failures.drop(1))
-        else -> copy(other = null)
+        other != null -> copy(other = null)
+        added != null -> copy(added = null)
+        edits.isNotEmpty() -> copy(edits = edits.drop(1))
+        else -> copy(addFailures = addFailures.drop(1))
     }
 }
 
@@ -403,5 +445,7 @@ private fun toUiState(
         truncated = snapshot.truncated,
         refreshing = refresh.running,
         message = notices.shown,
+        addLists = settings.filterSets.selected.filter(snapshot.lists),
+        lastAddedList = settings.lastAddedList,
     )
 }

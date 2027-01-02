@@ -1,8 +1,10 @@
 package com.argama147.todaytodo.feature.tasks
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +19,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -36,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,9 +48,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.argama147.todaytodo.core.designsystem.CountBadge
 import com.argama147.todo.shared.model.DueCategory
@@ -56,14 +65,25 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 
 @Composable
-internal fun TasksScreen(state: TasksUiState, actions: TasksActions, modifier: Modifier = Modifier) {
+internal fun TasksScreen(
+    state: TasksUiState,
+    actions: TasksActions,
+    modifier: Modifier = Modifier,
+    holdMessages: Boolean = false,
+) {
     val snackbarHostState = remember { SnackbarHostState() }
-    MessageEffect((state as? TasksUiState.Content)?.message, snackbarHostState, actions)
+    // 追加のシートの後ろに隠れたまま時間が過ぎないように、シートが開いている間は出さずに待たせる
+    MessageEffect((state as? TasksUiState.Content)?.message.takeUnless { holdMessages }, snackbarHostState, actions)
+    // ＋ボタンは、Snackbar が出ている間その上に動かす。Scaffold の floatingActionButton は逆に Snackbar を上へ置く
+    var snackbarHeight by remember { mutableIntStateOf(0) }
+    val snackbarLift = with(LocalDensity.current) { snackbarHeight.toDp() }
 
     Scaffold(
         modifier = modifier,
         topBar = { TasksTopBar(state.tabs?.viewMode, actions) },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(snackbarHostState, modifier = Modifier.onSizeChanged { snackbarHeight = it.height })
+        },
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
             // 出すタブが変わったら、ページの番号が別のタブを指さないように作り直す
@@ -71,9 +91,13 @@ internal fun TasksScreen(state: TasksUiState, actions: TasksActions, modifier: M
                 // 設定を読み終わるまでの一瞬。表示方式が分からないので、何も出さない
                 null -> Unit
 
-                is TasksTabs.ByDue -> key(tabs.tabs.map { it.category }) { DuePager(tabs, state, actions) }
+                is TasksTabs.ByDue -> key(tabs.tabs.map { it.category }) {
+                    DuePager(tabs, state, actions, snackbarLift)
+                }
 
-                is TasksTabs.ByList -> key(tabs.tabs.map { it.list.id }) { ListPager(tabs, state, actions) }
+                is TasksTabs.ByList -> key(tabs.tabs.map { it.list.id }) {
+                    ListPager(tabs, state, actions, snackbarLift)
+                }
             }
         }
     }
@@ -129,7 +153,7 @@ private val ViewMode.labelRes: Int
     }
 
 @Composable
-private fun DuePager(tabs: TasksTabs.ByDue, state: TasksUiState, actions: TasksActions) {
+private fun DuePager(tabs: TasksTabs.ByDue, state: TasksUiState, actions: TasksActions, fabLift: Dp) {
     TasksPager(
         tabs = tabs.tabs.map {
             PageTab(
@@ -144,11 +168,12 @@ private fun DuePager(tabs: TasksTabs.ByDue, state: TasksUiState, actions: TasksA
         onTabShown = { actions.dueTabShown(tabs.tabs[it].category) },
         state = state,
         actions = actions,
+        fabLift = fabLift,
     ) { page, today -> DuePage(tabs.tabs[page], tabs.nothingForToday, today, actions) }
 }
 
 @Composable
-private fun ListPager(tabs: TasksTabs.ByList, state: TasksUiState, actions: TasksActions) {
+private fun ListPager(tabs: TasksTabs.ByList, state: TasksUiState, actions: TasksActions, fabLift: Dp) {
     TasksPager(
         tabs = tabs.tabs.map { tab ->
             PageTab(
@@ -162,6 +187,7 @@ private fun ListPager(tabs: TasksTabs.ByList, state: TasksUiState, actions: Task
         onTabShown = { actions.listTabShown(tabs.tabs[it].list.id) },
         state = state,
         actions = actions,
+        fabLift = fabLift,
     ) { page, today ->
         ListPage(tabs.tabs[page], today, actions)
     }
@@ -184,6 +210,7 @@ private fun TasksPager(
     onTabShown: (Int) -> Unit,
     state: TasksUiState,
     actions: TasksActions,
+    fabLift: Dp,
     page: @Composable (Int, LocalDate) -> Unit,
 ) {
     val pagerState = rememberPagerState(initialPage.coerceAtLeast(0)) { tabs.size }
@@ -193,25 +220,50 @@ private fun TasksPager(
         snapshotFlow { pagerState.settledPage }.drop(1).collect { currentOnTabShown(it) }
     }
 
-    Column {
-        if (tabs.isNotEmpty()) TasksTabRow(tabs, pagerState)
-        if (state is TasksUiState.Content) Notices(state)
-        Box {
-            RefreshBox(state, actions) {
-                if (tabs.isEmpty()) {
-                    PageBody(state, actions) { Message(emptyText, modifier = Modifier.scrollableMessage()) }
-                } else {
-                    HorizontalPager(state = pagerState, key = { tabs[it].key }) { index ->
-                        PageBody(state, actions) { today -> page(index, today) }
+    Box {
+        Column {
+            if (tabs.isNotEmpty()) TasksTabRow(tabs, pagerState)
+            if (state is TasksUiState.Content) Notices(state)
+            Box {
+                RefreshBox(state, actions) {
+                    if (tabs.isEmpty()) {
+                        PageBody(state, actions) { Message(emptyText, modifier = Modifier.scrollableMessage()) }
+                    } else {
+                        HorizontalPager(state = pagerState, key = { tabs[it].key }) { index ->
+                            PageBody(state, actions) { today -> page(index, today) }
+                        }
                     }
                 }
+                if (state is TasksUiState.Content && state.refreshing == RefreshTrigger.AUTO) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter))
+                }
             }
-            if (state is TasksUiState.Content && state.refreshing == RefreshTrigger.AUTO) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter))
-            }
+        }
+        if (state is TasksUiState.Content) {
+            // スワイプの途中でも、見えているタブ（currentPage）で決める。覚えたタブは直後には古い
+            val start = addStartOf(state, pagerState.currentPage)
+            if (start != null) AddButton(onClick = { actions.addTask(start) }, lift = fabLift)
         }
     }
 }
+
+/** 右下の＋。Snackbar が出ている間は、その上に動かす */
+@Composable
+private fun BoxScope.AddButton(onClick: () -> Unit, lift: Dp) {
+    val bottom by animateDpAsState(AddButtonMargin + lift, label = "add-button-lift")
+    val description = stringResource(R.string.tasks_add_button)
+    FloatingActionButton(
+        onClick = onClick,
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = AddButtonMargin, bottom = bottom)
+            .semantics { contentDescription = description },
+    ) {
+        Icon(painterResource(R.drawable.ic_add), contentDescription = null)
+    }
+}
+
+private val AddButtonMargin = 16.dp
 
 @Composable
 private fun TasksTabRow(tabs: List<PageTab>, pagerState: PagerState) {
