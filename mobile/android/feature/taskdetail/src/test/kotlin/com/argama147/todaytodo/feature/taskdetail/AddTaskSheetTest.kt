@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -138,6 +139,34 @@ class AddTaskSheetTest {
         compose.waitForIdle()
 
         assertEquals(TEST_LIST.id, submitted.single().listId)
+    }
+
+    /** 画面を作り直しても（ダークの切り替え、文字の大きさ）、入力した文字、期限、リストが残る */
+    @Test
+    fun recreation_keepsTitleDueAndList() {
+        val restoration = StateRestorationTester(compose)
+        val viewModel = AddTaskViewModel(repository, FakeSettingsRepository()) { DetailDate(today, TimeZone.UTC) }
+        restoration.setContent {
+            TodoTheme(dynamicColor = false) {
+                AddTaskSheet(
+                    AddTaskInput(due = today, listId = TEST_LIST.id),
+                    onSubmit = { submitted += it },
+                    onClose = { closed++ },
+                    viewModel = viewModel,
+                )
+            }
+        }
+        compose.onNodeWithText("やること").performTextInput("牛乳を買う")
+        compose.onNodeWithContentDescription("期限、明日").performClick()
+        compose.onNodeWithContentDescription("追加するリスト。いまはマイタスク").performClick()
+        compose.onNodeWithContentDescription("庭").performClick()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("追加").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(AddedTask("牛乳を買う", null, LocalDate(2026, 12, 30), TaskListId("garden"))), submitted)
+        assertEquals(0, closed)
     }
 
     private fun show(initial: AddTaskInput = AddTaskInput(listId = TEST_LIST.id)) {
