@@ -60,6 +60,44 @@ cd mobile/android
 ./gradlew :app:installDebug   # つないだ端末にデバッグ版を入れる
 ```
 
+## PR のブランチをスマホで試す
+
+Draft の PR を、マージの前にスマホで試すときの手順です（[docs/WORKFLOW.md の 3-6](../../docs/WORKFLOW.md)、2027-01-02 本人が決定）。PR のブランチを、いつもの作業フォルダとは別のフォルダ（git worktree）に出して入れるので、いつものフォルダに作業中の変更があってもそのままで構いません。ブランチ名は Claude Duet がチャットで伝えます（PR 画面の上にも出ています）。
+
+```mermaid
+flowchart LR
+  A["別のフォルダに<br/>PR のブランチを出す"] --> B["スマホを USB でつなぐ"]
+  B --> C[":app:installDebug で入れる"]
+  C --> D["試して、結果をチャットで伝える"]
+  D --> E["別のフォルダを消す"]
+```
+
+```bash
+cd ~/<いつもの作業フォルダ>/daily-todo-management
+git fetch origin <ブランチ名>
+git worktree add --detach ../todo-pr FETCH_HEAD   # いま取ってきたブランチの中身
+cd ../todo-pr/mobile/android
+export ANDROID_HOME="$HOME/Library/Android/sdk"   # local.properties は Git に入っていないので、SDK の場所をここで渡す
+"$ANDROID_HOME/platform-tools/adb" devices      # スマホが device と出るか
+./gradlew :app:installDebug
+
+# 試し終わったら
+cd ../../../daily-todo-management
+git worktree remove ../todo-pr
+```
+
+| こんなとき | すること |
+| --- | --- |
+| `adb devices` にスマホが出ない | スマホの開発者向けオプションで USB デバッグを入れ、つないだときに出る許可を押す |
+| SDK が見つからないと出る | `ANDROID_HOME` を、Android Studio の Settings → Android SDK に出ている場所にする |
+| 署名が違うので入れられないと出る | 別の Mac や CI で作ったアプリが入っている。スマホからアプリを消してから入れ直す（アプリのデータも消える） |
+| Google ログインが通らない | この Mac のデバッグ用の鍵の SHA-1 が、Google Cloud の Android クライアントに入っているか確かめる（[../docs/implementation-prep.md](../docs/implementation-prep.md) の H1 の 3） |
+| 試している間に直しが push された | `../todo-pr` で `git fetch origin <ブランチ名> && git checkout --detach FETCH_HEAD` をしてから、もう一度 `installDebug` |
+
+- Android Studio で試すときは、`../todo-pr/mobile/android` のフォルダを開き、`app` を選んで Run します。
+- CI（`mobile.yml`）はデバッグ版をビルドしていますが APK を残していないので、スマホに入れる方法は今はこの手順だけです。
+- この手順は 2027-01-02 に、`settings.gradle.kts`（`:app` と `../shared`・`../build-logic` の取り込み）と上の「使い方」から書きました。`installDebug` は動かしていません。
+
 ## モジュールの設定
 
 設定は [../build-logic](../build-logic) の convention plugin にまとめ、各モジュールには依存だけを書きます。
