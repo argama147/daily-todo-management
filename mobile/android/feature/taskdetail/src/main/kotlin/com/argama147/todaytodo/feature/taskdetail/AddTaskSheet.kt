@@ -9,6 +9,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.argama147.todo.shared.model.TaskList
+import com.argama147.todo.shared.model.TaskListId
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -70,19 +73,8 @@ fun AddTaskSheet(
     val list = shownLists.firstOrNull { it.id == input.listId } ?: shownLists.firstOrNull()
     LaunchedEffect(list?.id) { if (list != null && input.listId != list.id) input = input.copy(listId = list.id) }
 
-    val currentInput by rememberUpdatedState(input)
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        // 下へのスワイプ。書きかけなら閉じず、確かめる
-        confirmValueChange = { target ->
-            if (target == SheetValue.Hidden && currentInput.isDirty) {
-                confirming = true
-                false
-            } else {
-                true
-            }
-        },
-    )
+    // 下へのスワイプ。書きかけなら閉じず、確かめる
+    val sheetState = rememberGuardedSheetState(isDirty = { input.isDirty }, onBlocked = { confirming = true })
     val requestClose = { if (input.isDirty) confirming = true else onClose() }
     val submit = {
         if (!submitted && list != null && input.canSubmit) {
@@ -103,34 +95,61 @@ fun AddTaskSheet(
             modifier = Modifier.verticalScroll(rememberScrollState()).imePadding().padding(bottom = 16.dp),
         )
     }
-    if (confirming) {
-        DiscardDialog(onKeep = { confirming = false }, onDiscard = onClose)
-    }
-    // リストのシートとカレンダーを閉じたときは、追加のシートに戻る。追加のシートまで閉じない
+    AddTaskDialogs(
+        confirming = confirming,
+        listSheetOpen = listSheetOpen,
+        pickerOpen = pickerOpen,
+        lists = shownLists,
+        selectedList = list,
+        due = input.due ?: today,
+        onKeep = { confirming = false },
+        onDiscard = onClose,
+        onSelectList = {
+            input = input.copy(listId = it)
+            listSheetOpen = false
+        },
+        onCloseListSheet = { listSheetOpen = false },
+        onSelectDue = {
+            input = input.copy(due = it)
+            pickerOpen = false
+        },
+        onClosePicker = { pickerOpen = false },
+    )
+}
+
+/**
+ * 追加のシートの上に重なるもの。捨てるかの確かめ、リストのシート、カレンダー。
+ * リストのシートとカレンダーを閉じたときは、追加のシートに戻る。追加のシートまで閉じない
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddTaskDialogs(
+    confirming: Boolean,
+    listSheetOpen: Boolean,
+    pickerOpen: Boolean,
+    lists: List<TaskList>,
+    selectedList: TaskList?,
+    due: LocalDate,
+    onKeep: () -> Unit,
+    onDiscard: () -> Unit,
+    onSelectList: (TaskListId) -> Unit,
+    onCloseListSheet: () -> Unit,
+    onSelectDue: (LocalDate) -> Unit,
+    onClosePicker: () -> Unit,
+) {
+    if (confirming) DiscardDialog(onKeep = onKeep, onDiscard = onDiscard)
     if (listSheetOpen) {
-        ModalBottomSheet(onDismissRequest = { listSheetOpen = false }) {
+        ModalBottomSheet(onDismissRequest = onCloseListSheet) {
             ListChoiceContent(
                 title = stringResource(R.string.add_list_sheet_title),
                 note = null,
-                lists = shownLists,
-                currentId = list?.id,
-                onSelect = {
-                    input = input.copy(listId = it)
-                    listSheetOpen = false
-                },
+                lists = lists,
+                currentId = selectedList?.id,
+                onSelect = onSelectList,
             )
         }
     }
-    if (pickerOpen) {
-        DuePickerDialog(
-            initial = input.due ?: today,
-            onSelect = {
-                input = input.copy(due = it)
-                pickerOpen = false
-            },
-            onDismiss = { pickerOpen = false },
-        )
-    }
+    if (pickerOpen) DuePickerDialog(initial = due, onSelect = onSelectDue, onDismiss = onClosePicker)
 }
 
 /** 「入力した内容を捨てますか？」 */
@@ -164,4 +183,23 @@ private fun DuePickerDialog(initial: LocalDate, onSelect: (LocalDate) -> Unit, o
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.detail_date_cancel)) } },
     ) { DatePicker(state = pickerState) }
+}
+
+/** 書きかけのあいだは、下へのスワイプで閉じさせず、[onBlocked] で確かめに行く */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun rememberGuardedSheetState(isDirty: () -> Boolean, onBlocked: () -> Unit): SheetState {
+    val currentIsDirty by rememberUpdatedState(isDirty)
+    val currentOnBlocked by rememberUpdatedState(onBlocked)
+    return rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { target ->
+            if (target == SheetValue.Hidden && currentIsDirty()) {
+                currentOnBlocked()
+                false
+            } else {
+                true
+            }
+        },
+    )
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
@@ -100,30 +101,41 @@ internal fun ListPage(
                 },
             )
         }
-        if (tab.completed.isNotEmpty()) {
-            item(key = "completed-header") {
-                CompletedHeader(
-                    count = tab.completed.size,
-                    open = completedOpen,
-                    onToggle = { completedOpen = !completedOpen },
+        completedSection(tab, today, actions, completedOpen, onToggle = { completedOpen = !completedOpen })
+    }
+}
+
+/** 「完了（N件）」と、開いているときの完了したカード。完了も未完了もなければ、空の言葉 */
+private fun LazyListScope.completedSection(
+    tab: ListTab,
+    today: LocalDate,
+    actions: TasksActions,
+    open: Boolean,
+    onToggle: () -> Unit,
+) {
+    if (tab.completed.isNotEmpty()) {
+        item(key = "completed-header") {
+            CompletedHeader(
+                count = tab.completed.size,
+                open = open,
+                onToggle = onToggle,
+                modifier = Modifier.animateItem(),
+            )
+        }
+        if (open) {
+            items(tab.completed, key = { it.task.id.value }) { card ->
+                TaskCard(
+                    card = card,
+                    today = today,
+                    onCompletedChange = { actions.setCompleted(card.task.id, it) },
+                    onClick = { actions.openTask(card.task.id) },
                     modifier = Modifier.animateItem(),
                 )
             }
-            if (completedOpen) {
-                items(tab.completed, key = { it.task.id.value }) { card ->
-                    TaskCard(
-                        card = card,
-                        today = today,
-                        onCompletedChange = { actions.setCompleted(card.task.id, it) },
-                        onClick = { actions.openTask(card.task.id) },
-                        modifier = Modifier.animateItem(),
-                    )
-                }
-            }
-        } else if (tab.active.isEmpty()) {
-            item(key = "empty") {
-                Message(stringResource(R.string.tasks_empty_list), modifier = Modifier.fillParentMaxSize())
-            }
+        }
+    } else if (tab.active.isEmpty()) {
+        item(key = "empty") {
+            Message(stringResource(R.string.tasks_empty_list), modifier = Modifier.fillParentMaxSize())
         }
     }
 }
