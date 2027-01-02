@@ -16,6 +16,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -618,6 +620,63 @@ class TaskDetailViewModelTest {
 
         assertEquals(DetailResult(delete = DeletedTask("大掃除", 1)), viewModel.closes.first())
         assertEquals(emptyList<TaskCall>(), repository.calls)
+    }
+
+    /** 閉じ始めた後の操作は受け付けない。閉じる結果は1回だけで、未完了に戻す操作も送らない */
+    @Test
+    fun delete_twice_closesOnce() = runTest {
+        val viewModel = viewModel()
+        val closes = collectCloses(viewModel)
+
+        viewModel.onDelete()
+        viewModel.onDelete()
+
+        assertEquals(listOf(DetailResult(delete = DeletedTask("大掃除", 1))), closes)
+        assertEquals(emptyList<TaskCall>(), repository.calls)
+    }
+
+    @Test
+    fun toggleCompletion_twice_closesOnce() = runTest {
+        val viewModel = viewModel()
+        val closes = collectCloses(viewModel)
+
+        viewModel.onToggleCompletion()
+        viewModel.onToggleCompletion()
+
+        assertEquals(listOf(DetailResult(completed = true)), closes)
+        assertEquals(emptyList<TaskCall>(), repository.calls)
+    }
+
+    @Test
+    fun back_twice_closesOnce() = runTest {
+        val viewModel = viewModel()
+        val closes = collectCloses(viewModel)
+
+        viewModel.onBack()
+        viewModel.onBack()
+
+        assertEquals(listOf(DetailResult()), closes)
+        assertEquals(emptyList<TaskCall>(), repository.calls)
+    }
+
+    @Test
+    fun toggleCompletion_afterDelete_closesOnceAndSendsNothing() = runTest {
+        val viewModel = viewModel()
+        val closes = collectCloses(viewModel)
+
+        viewModel.onDelete()
+        viewModel.onToggleCompletion()
+
+        assertEquals(listOf(DetailResult(delete = DeletedTask("大掃除", 1))), closes)
+        assertEquals(emptyList<TaskCall>(), repository.calls)
+    }
+
+    /** 閉じる結果を、出た順にすべて集める */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun TestScope.collectCloses(viewModel: TaskDetailViewModel): List<DetailResult> {
+        val results = mutableListOf<DetailResult>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.closes.toList(results) }
+        return results
     }
 
     /** サブタスクの数は、詳細の「サブタスク（N件）」と同じ数え方。孫は数えない */

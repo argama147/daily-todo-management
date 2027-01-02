@@ -3,6 +3,7 @@ package com.argama147.todaytodo.feature.tasks
 import com.argama147.todaytodo.core.testing.FakeSettingsRepository
 import com.argama147.todaytodo.core.testing.FakeTaskRepository
 import com.argama147.todaytodo.core.testing.MainDispatcherExtension
+import com.argama147.todaytodo.core.testing.TaskCall
 import com.argama147.todaytodo.core.testing.testSnapshot
 import com.argama147.todaytodo.core.testing.testTask
 import com.argama147.todo.shared.model.AppError
@@ -18,6 +19,7 @@ import kotlinx.datetime.TimeZoneContext
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
 
@@ -176,6 +178,36 @@ class TasksNoticesTest {
         viewModel.onDeleteRequested(milk.id, "milk", subtaskCount = 0)
         assertInstanceOf(TasksMessage.Deleted::class.java, content(viewModel).message)
         tasks.sendPendingDeletes()
+
+        assertNull(content(viewModel).message)
+    }
+
+    /** 同じタスクの削除が2回届いても、deleteTask は1回。「元に戻す」で戻る */
+    @Test
+    fun deleteRequestedTwice_deletesOnce_andUndoRestores() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onDeleteRequested(milk.id, "milk", subtaskCount = 0)
+        viewModel.onDeleteRequested(milk.id, "milk", subtaskCount = 0)
+
+        assertEquals(1, tasks.calls.count { it == TaskCall.Delete(milk.id) })
+        viewModel.onDeleteUndone(milk.id)
+        assertTrue(milk in tasks.snapshot.value!!.tasks)
+        assertNull(content(viewModel).message)
+    }
+
+    /** 「元に戻す」が間に合わなかった（undoDelete が false）ら、取っておいた失敗は伝えない。通知だけ消す */
+    @Test
+    fun undoTooLate_doesNotTellHeldFailures() = runTest {
+        val viewModel = viewModel()
+        val due = CompletableDeferred<Result<Task>>()
+        viewModel.onDeleteRequested(milk.id, "milk", subtaskCount = 0)
+        viewModel.onOperationWatched(milk.id, WatchedOperation.DUE, due)
+        due.complete(Result.failure(AppException(AppError.Network)))
+        // 送り終わって、もう取り消せない
+        tasks.sendPendingDeletes()
+
+        viewModel.onDeleteUndone(milk.id)
 
         assertNull(content(viewModel).message)
     }

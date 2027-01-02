@@ -196,6 +196,7 @@ class TaskDetailViewModel @AssistedInject constructor(
      * 移している間と、タスクが見つからないときは押せない
      */
     fun onDelete() {
+        if (closing) return
         val task = currentTask() ?: return
         if (listStatus.value == FieldStatus.Saving) return
         val subtaskCount = repository.snapshot.value?.tasks.orEmpty().count { it.parentId == task.id }
@@ -206,11 +207,16 @@ class TaskDetailViewModel @AssistedInject constructor(
             operations = operations.filter { it.outcome.isActive || it.isRevertFailure() },
             delete = DeletedTask(task.title, subtaskCount),
         )
+        closing = true
         closeEvents.trySend(result)
     }
 
+    /** 閉じ始めたら true。閉じる結果を出すのは1回だけで、その後の操作は受け付けない */
+    private var closing = false
+
     /** 丸ボタン。未完了なら、一覧に戻って完了にする。完了済みなら、未完了に戻して詳細のまま（S3） */
     fun onToggleCompletion() {
+        if (closing) return
         val task = currentTask() ?: return
         if (task.status == TaskStatus.COMPLETED) {
             if (completionStatus.value != FieldStatus.Saving) {
@@ -225,6 +231,7 @@ class TaskDetailViewModel @AssistedInject constructor(
     fun onBack() = close(completed = false)
 
     private fun close(completed: Boolean) {
+        if (closing) return
         val result = DetailResult(
             pendingEdits = pendingEdits(),
             completed = completed,
@@ -235,6 +242,7 @@ class TaskDetailViewModel @AssistedInject constructor(
         )
         editing.value = null
         retained.value = emptyList()
+        closing = true
         closeEvents.trySend(result)
     }
 

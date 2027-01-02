@@ -198,7 +198,8 @@ class TasksViewModel @Inject constructor(
      * サブタスクの数は、詳細が削除する前に数えて渡す。undoableDeletes に入るのは親だけのため
      */
     fun onDeleteRequested(taskId: TaskId, title: String, subtaskCount: Int) {
-        deleted += taskId
+        // 同じタスクの削除を待っている間は、2つ目を頼まない
+        if (!deleted.add(taskId)) return
         notices.update { it.withoutEditsOf(taskId).showingDeleted(TasksMessage.Deleted(taskId, title, subtaskCount)) }
         viewModelScope.launch {
             taskRepository.deleteTask(taskId)
@@ -218,10 +219,10 @@ class TasksViewModel @Inject constructor(
 
     /** 削除の通知の「元に戻す」。書きかけの文字は戻らない */
     fun onDeleteUndone(taskId: TaskId) {
-        taskRepository.undoDelete(taskId)
-        deleted -= taskId
+        val restored = taskRepository.undoDelete(taskId)
         notices.update { it.withoutDeleted(taskId) }
-        releaseHeld(taskId)
+        // 間に合わなかったら、タスクは消えるので、deleted と取っておいた失敗は変えない
+        if (restored) releaseHeld(taskId)
     }
 
     /** 削除を待つ間に届いた失敗を、タスクが戻ったので伝える */

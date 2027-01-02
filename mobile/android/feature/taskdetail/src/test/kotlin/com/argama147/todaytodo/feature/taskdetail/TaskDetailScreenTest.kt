@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.argama147.todaytodo.core.designsystem.TodoTheme
@@ -197,6 +199,19 @@ class TaskDetailScreenTest {
 
         assertEquals(emptyList<TaskCall>(), repository.calls)
         compose.onNodeWithText("移すリストを選ぶ").assertDoesNotExist()
+    }
+
+    /** 読み上げと同じ操作（OnClick）でも、行を選べる */
+    @Test
+    fun listRow_canBeSelectedBySemanticsAction() {
+        useTwoLists()
+        show()
+
+        compose.onNodeWithContentDescription("リストを移す。いまはマイタスク").performClick()
+        compose.onNodeWithContentDescription("庭").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+
+        assertEquals(listOf(TaskCall.Move(TaskId("cleaning"), null, TaskListId("garden"))), repository.calls)
     }
 
     /** リストが21個あっても、最後のリストまでスクロールして選べる（シートは画面に入りきらない） */
