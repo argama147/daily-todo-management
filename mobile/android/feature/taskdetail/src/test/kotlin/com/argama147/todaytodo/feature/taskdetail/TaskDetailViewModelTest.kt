@@ -671,6 +671,40 @@ class TaskDetailViewModelTest {
         assertEquals(emptyList<TaskCall>(), repository.calls)
     }
 
+    /** 閉じ始めた後は、期限、リストの移動、入力も受け付けない（前の画面が残っている間に押されても送らない） */
+    @Test
+    fun afterClosing_dueMoveAndInputSendNothing() = runTest {
+        useTwoLists()
+        val viewModel = viewModel()
+        val closes = collectCloses(viewModel)
+
+        viewModel.onBack()
+        viewModel.onDueSelected(today.plus(DatePeriod(days = 1)))
+        viewModel.onMoveToList(TaskListId("other"))
+        viewModel.onStartEdit(TextField.TITLE)
+        viewModel.onTextChange("変えた")
+        viewModel.onCommit()
+
+        assertEquals(1, closes.size)
+        assertEquals(emptyList<TaskCall>(), repository.calls)
+        assertNull(viewModel.content().editing)
+    }
+
+    /** 未完了に戻している間は、丸ボタンをもう一度押しても受け付けない（一覧に未完了に見えても「完了」にしない） */
+    @Test
+    fun toggleCompletion_whileReopening_ignoresSecondPress() = runTest {
+        repository.snapshot.value = testSnapshot(cleaning.copy(status = TaskStatus.COMPLETED))
+        repository.editGate = CompletableDeferred()
+        val viewModel = viewModel()
+        val closes = collectCloses(viewModel)
+
+        viewModel.onToggleCompletion()
+        viewModel.onToggleCompletion()
+
+        assertEquals(listOf(TaskCall.Edit(TaskId("cleaning"), TaskEdit.Completion(false))), repository.calls)
+        assertEquals(emptyList<DetailResult>(), closes)
+    }
+
     /** 閉じる結果を、出た順にすべて集める */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun TestScope.collectCloses(viewModel: TaskDetailViewModel): List<DetailResult> {

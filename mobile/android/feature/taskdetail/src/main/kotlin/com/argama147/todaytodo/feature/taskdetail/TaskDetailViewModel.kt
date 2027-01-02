@@ -102,6 +102,7 @@ class TaskDetailViewModel @AssistedInject constructor(
 
     /** 欄をタップして入力に変える。ほかの欄を直していたら、先にそちらを保存する */
     fun onStartEdit(field: TextField) {
+        if (closing) return
         val current = editing.value
         if (current?.field == field) return
         current?.let { leave(it, keepOpen = false) }
@@ -120,6 +121,7 @@ class TaskDetailViewModel @AssistedInject constructor(
     }
 
     fun onTextChange(text: String) {
+        if (closing) return
         editing.update { edit ->
             if (edit == null || edit.status == FieldStatus.Saving) {
                 edit
@@ -171,6 +173,7 @@ class TaskDetailViewModel @AssistedInject constructor(
 
     /** 期限のボタンとカレンダー。null は期限なし。押すとすぐ保存する */
     fun onDueSelected(due: LocalDate?) {
+        if (closing) return
         onCommit()
         val task = currentTask() ?: return
         if (task.due == due || dueStatus.value == FieldStatus.Saving) return
@@ -182,6 +185,7 @@ class TaskDetailViewModel @AssistedInject constructor(
      * 今のリストなら何も送らない。移している間と、タスクが見つからないときは、二重に移せない（U2）
      */
     fun onMoveToList(listId: TaskListId) {
+        if (closing) return
         val task = currentTask() ?: return
         if (listStatus.value == FieldStatus.Saving) return
         onCommit()
@@ -217,11 +221,11 @@ class TaskDetailViewModel @AssistedInject constructor(
     /** 丸ボタン。未完了なら、一覧に戻って完了にする。完了済みなら、未完了に戻して詳細のまま（S3） */
     fun onToggleCompletion() {
         if (closing) return
+        // 未完了に戻している間は、一覧にすぐ反映されて未完了に見える。2回目を「完了」にしない
+        if (completionStatus.value == FieldStatus.Saving) return
         val task = currentTask() ?: return
         if (task.status == TaskStatus.COMPLETED) {
-            if (completionStatus.value != FieldStatus.Saving) {
-                save(completionStatus, DetailOperation.REOPEN, TaskEdit.Completion(false))
-            }
+            save(completionStatus, DetailOperation.REOPEN, TaskEdit.Completion(false))
         } else {
             close(completed = true)
         }

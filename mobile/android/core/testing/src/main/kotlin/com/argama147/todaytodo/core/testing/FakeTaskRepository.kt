@@ -47,6 +47,13 @@ class FakeTaskRepository(initial: TaskSnapshot? = null) : TaskRepository {
      */
     var moveGate: CompletableDeferred<AppError?>? = null
 
+    /**
+     * 入れておくと、complete するまで [createTask] が終わらない。待つ間は仮のカード（local-N）が先頭に出て、
+     * [TaskSnapshot.creatingTaskIds] に入る。complete に渡した理由で失敗し、null なら本物（created-N）に替わる。
+     * gate は呼ばれた時点のものを使うので、続けて2件頼むときは、間に入れ替えられる
+     */
+    var createGate: CompletableDeferred<AppError?>? = null
+
     /** false にすると、削除したタスクを [TaskSnapshot.undoableDeletes] に入れない（取り消せる間がなかった場合） */
     var listDeletesAsUndoable = true
 
@@ -64,9 +71,27 @@ class FakeTaskRepository(initial: TaskSnapshot? = null) : TaskRepository {
         title: String,
         notes: String?,
         due: LocalDate?,
-    ): Result<Task> = call(TaskCall.Create(listId, title, notes, due)) {
+    ): Result<Task> {
+        val gate = createGate
+        if (gate == null) {
+            return call(TaskCall.Create(listId, title, notes, due)) { created(listId, title, notes, due) }
+        }
+        calls += TaskCall.Create(listId, title, notes, due)
+        val draft = testTask(id = "local-${createdCount + 1}", title = title, listId = listId, due = due)
+            .copy(notes = notes)
+        updateSnapshot { it.copy(tasks = listOf(draft) + it.tasks, creatingTaskIds = it.creatingTaskIds + draft.id) }
+        val reason = gate.await()
+        updateSnapshot { it.copy(tasks = it.tasks - draft, creatingTaskIds = it.creatingTaskIds - draft.id) }
+        return if (reason == null) {
+            Result.success(created(listId, title, notes, due))
+        } else {
+            Result.failure(AppException(reason))
+        }
+    }
+
+    private fun created(listId: TaskListId, title: String, notes: String?, due: LocalDate?): Task {
         createdCount++
-        testTask(id = "created-$createdCount", title = title, listId = listId, due = due)
+        return testTask(id = "created-$createdCount", title = title, listId = listId, due = due)
             .copy(notes = notes)
             .also { task -> updateSnapshot { it.copy(tasks = listOf(task) + it.tasks) } }
     }
