@@ -106,6 +106,17 @@ class SettingsRepositoryTest {
         assertEquals(CHANGED, withSettings { settings.first() })
     }
 
+    /** 前回追加したリストを足す前に保存した設定も読め、項目は null になる */
+    @Test
+    fun settingsSavedBeforeLastAddedList_areStillRead() = runTest {
+        saveRaw("""{"viewMode":"BY_LIST","lastListTab":"farm"}""")
+
+        val read = withSettings { settings.first() }
+
+        assertEquals(ViewMode.BY_LIST, read.viewMode)
+        assertEquals(null, read.lastAddedList)
+    }
+
     /** 保存できなければ失敗を返す。利用者の切り替えは、例外で止める */
     @Test
     fun writeFailure_isReported() = runTest {
@@ -148,6 +159,7 @@ class SettingsRepositoryTest {
             viewMode = ViewMode.BY_LIST,
             lastDueTab = DueCategory.EXPIRED,
             lastListTab = FARM,
+            lastAddedList = FARM,
             notificationTime = LocalTime(21, 30),
         )
     }

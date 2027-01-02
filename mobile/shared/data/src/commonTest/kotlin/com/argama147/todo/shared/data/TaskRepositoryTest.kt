@@ -290,6 +290,39 @@ class TaskRepositoryTest {
         assertFalse(bff.calls.any { it.startsWith("update") })
     }
 
+    /** 仮のカードの印は、受け付けでも失敗でも外れる。取り直しと重なっても、同じタスクが2枚にならない */
+    @Test
+    fun create_marksDraftUntilAcceptedOrFailed() = runTest {
+        val bff = FakeBffApi(taskDto("a"))
+        val repository = refreshedRepository(bff)
+        bff.hold("create")
+
+        val created = async { repository.createTask(FARM, "追加", notes = null, due = null) }
+        runCurrent()
+        val draft = repository.snapshot.value!!.tasks.first { it.title == "追加" }
+        assertEquals(setOf(draft.id), repository.snapshot.value!!.creatingTaskIds)
+        bff.release("create")
+        created.await().getOrThrow()
+        // 取り直しが、追加を受け付けたのと入れ違いに終わっても、同じタスクは1枚だけ
+        bff.hold("snapshot")
+        val refreshed = async { repository.refresh() }
+        runCurrent()
+        bff.release("snapshot")
+        refreshed.await()
+        runCurrent()
+        assertEquals(emptySet(), repository.snapshot.value!!.creatingTaskIds)
+        assertEquals(1, repository.snapshot.value!!.tasks.count { it.title == "追加" })
+
+        bff.hold("create")
+        bff.failures["create"] = AppError.Unavailable
+        val failed = async { repository.createTask(FARM, "失敗", notes = null, due = null) }
+        runCurrent()
+        assertEquals(1, repository.snapshot.value!!.creatingTaskIds.size)
+        bff.release("create")
+        failed.await()
+        assertEquals(emptySet(), repository.snapshot.value!!.creatingTaskIds)
+    }
+
     // --- 移動と並べ替え ---
 
     /** 並べ替えはすぐ見え、取り直した後も同じ並びになる。続けて並べ替えたらした順に送る */

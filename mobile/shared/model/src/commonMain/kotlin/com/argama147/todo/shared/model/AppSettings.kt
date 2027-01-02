@@ -30,6 +30,8 @@ data class AppSettings(
     val lastDueTab: DueCategory = DueCategory.TODAY,
     /** リスト別で前回開いていたタブ。null はまだ開いていない */
     val lastListTab: TaskListId? = null,
+    /** 前回追加したリスト（S4）。BFF が追加を受け付けたときだけ書き換える。null はまだ追加していない */
+    val lastAddedList: TaskListId? = null,
     /** 毎日の通知の時刻。端末のタイムゾーンで決める */
     val notificationTime: LocalTime = DEFAULT_NOTIFICATION_TIME,
 ) {

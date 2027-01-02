@@ -46,6 +46,9 @@ internal data class TaskLedger(
             savingTaskIds = changes
                 .filter { it.phase == ChangePhase.SENDING && it.action != ChangeAction.Remove }
                 .mapTo(LinkedHashSet()) { it.taskId },
+            creatingTaskIds = changes
+                .filter { it.phase == ChangePhase.SENDING && it.action is ChangeAction.Insert }
+                .mapTo(LinkedHashSet()) { it.taskId },
             undoableDeletes = undoableDeletes,
         )
     }
