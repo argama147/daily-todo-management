@@ -92,13 +92,13 @@ flowchart LR
 
 ## Issue・ブランチ・Draft PR の運用
 
-1つの仕様Issueを1つの Draft PR で済む大きさに切り、Claude が Draft PR まで作り、レビュー・マージ・公開は本人がします。
+1つの仕様Issueを1つの Draft PR で済む大きさに切り、Claude が Draft PR を作って確認を済ませ、Ready for review にします。最終チェック・マージ・公開は本人がします。
 
 1. **仕様Issue:** 既存の spec テンプレートで作り、ラベルに spec と mobile（BFF の作業なら bff）を付ける。大きさは画面1つ、または API 1〜2本が目安。Claude は内容を見せて本人がよいと言ってから作る（既存のスキルと同じ）。
 2. **ブランチ:** `feature/mobile-<内容>`、`fix/mobile-<内容>`、`docs/mobile-<内容>`。@claude から動いた場合は今までどおり `claude/issue-<番号>-…`。
 3. **Draft PR:** Claude が作る PR はすべて Draft。impl.md テンプレート、`Closes #<仕様Issue>`、Assignees に argama147。画面が変わるときはスクリーンショットを付ける。
 4. **CI:** Draft のまま CI を通し、落ちたら Claude が直す。テストを飛ばしたり無効にしたりして通すことはしない。
-5. **レビューとマージ:** CI が通ったら Claude はレビュー待ちと報告するだけ。Ready for review にするのもマージも本人（P6）。マージの形は今までどおりマージコミット。
+5. **レビューとマージ:** Draft の間に、CI、Copilot の指摘への答え、レビューの直し、本人への質問、画面や動きを変えた PR ならスマホで試す（文書・CI だけの PR は試さない。[android/README.md](../android/README.md#pr-のブランチをスマホで試す)）までを済ませる。全部済んだら Claude Duet が Ready for review にして知らせ、本人が最終チェックしてマージする（P6、2027-01-02 に変更）。マージの形は今までどおりマージコミット。
 6. **仕様が変わるとき:** 実装中に仕様の変更が要ると分かったら、PR で決めずに仕様Issueと仕様の文書に戻す。
 
 Web版のメンテナンスはモバイル版と別に進めるので、mobile ラベルのない Issue はモバイル版の作業に含めません。BFF は最初から Cloudflare に作るので（P11）、その Issue には bff を付けて区別します。
@@ -152,13 +152,13 @@ Web版の lint と build の CI は、Web版のメンテナンスで別に扱い
 
 | 誰が | すること |
 | --- | --- |
-| アーガマ | 決める（Q・D・P の答え）、レビュー、Ready for review への切り替えとマージ、Google Cloud と Google Play Console の設定、署名鍵の管理、公開 |
+| アーガマ | 決める（Q・D・P の答え）、Draft の間にスマホで試す、Ready の PR の最終チェックとマージ、Google Cloud と Google Play Console の設定、署名鍵の管理、公開 |
 | Claude Duet（このチャンネル） | 文書の作成と更新、決めることのとりまとめ、仕様Issue の下書き、タスクでの進み具合の管理、リポジトリを読んでの確認、PR の確認。2026-12-30 からは claude.ai に移し（2026-12-28 本人が「12月30日から」と決定）、PR の確認は Claude Code に移す（[docs/WORKFLOW.md](../../docs/WORKFLOW.md) の 9.） |
-| Claude Code（Issue に @claude、または本人の端末） | 実装とテスト、Draft PR の作成（2026-12-19 本人が決定）。2026-12-30 からは、Copilot の指摘を 1 件ずつ確かめ、直すか、直さない理由を PR に書く。同じ規則（mobile/CLAUDE.md）で動く |
+| Claude Code（Issue・PR に @claude） | 実装とテスト、Draft PR の作成（2026-12-19 本人が決定）。依頼文は Duet が書いてチャットで見せ、本人の「貼って」のあと本人のアカウントで投稿する。本人の端末の Claude Code では進めない（2027-01-01 オーナーが決定）。2026-12-30 からは、Copilot の指摘を 1 件ずつ確かめ、直すか、直さない理由を PR に書く。同じ規則（mobile/CLAUDE.md）で動く |
 | Copilot | Draft PR を出したときに自動で 1 回レビューする（深さは Lite、2026-12-28 本人が決定）。承認はマージの条件にしない |
 | GitHub Actions | CI の実行、@claude の受付、オーナー以外の Issue を閉じる |
 
-GitHub への書き込み連携は今付けました（P12）。ブランチと Draft PR は Claude が作り、Ready for review への切り替えとマージは本人がします（P6）。
+GitHub への書き込み連携は今付けました（P12）。ブランチと Draft PR は Claude が作ります。Ready for review への切り替えは、確認が全部済んだら Claude Duet がし、マージは本人がします（P6、2027-01-02 に変更）。
 
 ## 決定事項
 
@@ -171,7 +171,7 @@ P1〜P13は2026-12-17に本人がチャットで決めました。この文書�
 | P3 | 仕様Issueを閉じる時期 | 実装PR のマージで閉じる（`Closes #`）。共有の git.md は Web版の Draft PR #162 が直している |
 | P4 | 仕様Issueのテンプレート | spec.yml に一本化し、git.md とスキルの書き方をそろえる。#162 のマージ後に別の作業で行う |
 | P5 | ラベル | mobile と bff を足す |
-| P6 | Draft PR を Ready for review にする人 | 本人。Claude は CI が通ったら知らせるだけ。マージも本人 |
+| P6 | Draft PR を Ready for review にする人 | ~~本人。Claude は CI が通ったら知らせるだけ。マージも本人~~ → 確認が全部済んだら Claude Duet。マージは本人（2027-01-02 本人が変更。「レディーになってるものだけを私が、確認して、最後マージする」） |
 | P7 | CI の範囲 | モバイル用だけ。Web版の lint・build は Web版のメンテナンスで別に扱う |
 | P8 | 書式と静的解析の道具 | ktlint と detekt |
 | P9 | スクリーンショットテスト | 実装準備で Roborazzi の枠を作り、主要画面は実装フェーズで足す |
