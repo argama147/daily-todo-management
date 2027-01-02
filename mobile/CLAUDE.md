@@ -43,7 +43,7 @@
 - ブランチ名は `feature/mobile-<内容>`、`fix/mobile-<内容>`、`docs/mobile-<内容>`。@claude から動いた場合は `claude/issue-<番号>-…` のまま。
 - main に直接 push しない。
 - Claude が作る PR はすべて Draft。テンプレートは `.github/PULL_REQUEST_TEMPLATE/impl.md`、本文に `Closes #<仕様Issue>`（仕様Issueは実装PRのマージで閉じる、P3）、Assignees に argama147。
-- PR 本文の一番上に判定（🟢/🟡/🔴 から1つ）と「判断してほしいこと」（最大3つ、Q・推奨・確認するもの）を書く。決まりは `docs/WORKFLOW.md` の 3-4。
+- PR 本文の一番上に判定（🟢・🟡 要確認・🟡 スマホで試す・🔴 の4行から1行）と「判断してほしいこと」（最大3つ、Q・推奨・確認するもの）を書く。決まりは `docs/WORKFLOW.md` の 3-4。
 - 画面が変わる PR にはスクリーンショットを付ける。
 - PR 本文に対象が「モバイル版のみ」か、Web版にも影響するかを書く。共有のファイル（リポジトリ直下の CLAUDE.md、`.claude/rules/`、`.github/`）を変えるときは「Web版にも影響」と書く。
 - Draft の間に CI、Copilot の指摘への答え、レビューの直し、本人への質問、スマホで試すまでを済ませる。全部済んだら Claude Duet が Ready for review にして知らせる。Claude Code は Ready に切り替えない。マージは本人がする（P6 を 2027-01-02 に本人が変更。`docs/WORKFLOW.md` の 3-6）。マージの形はマージコミット。
