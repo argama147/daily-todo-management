@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
@@ -47,7 +48,8 @@ import kotlinx.datetime.LocalDate
 private const val CHEVRON_OPEN_DEGREES = 90f
 
 /** 並び順のボタンは、押せる範囲の分だけ上に余白を持つので、一覧の余白を減らす */
-private val ListPaddingWithMenu = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 12.dp)
+private val ListPaddingWithMenu =
+    PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 12.dp + AddButtonClearance)
 
 /** サブタスク1段分の字下げ */
 private val IndentPerDepth = 32.dp
@@ -64,6 +66,7 @@ internal fun ListPage(
     val listState = rememberLazyListState()
     val reorder = rememberReorderState(tab.active, listState, onMove = actions.moveTask)
     val canReorder = tab.sortOrder == ListSortOrder.MANUAL
+    ScrollToTopOnNewFirst(listState, tab.active.firstOrNull()?.task?.id)
     LazyColumn(
         modifier = Modifier.fillMaxSize().reorderable(reorder, enabled = canReorder),
         state = listState,
@@ -89,33 +92,50 @@ internal fun ListPage(
                     .graphicsLayer { translationY = reorder.offsetOf(id) }
                     .padding(start = IndentPerDepth * card.depth),
                 dragged = reorder.isDragged(id),
-                accessibilityActions = if (canReorder) moveActions(tab.active, id, actions.moveTask) else emptyList(),
+                accessibilityActions = if (canReorder &&
+                    !card.pending
+                ) {
+                    moveActions(tab.active, id, actions.moveTask)
+                } else {
+                    emptyList()
+                },
             )
         }
-        if (tab.completed.isNotEmpty()) {
-            item(key = "completed-header") {
-                CompletedHeader(
-                    count = tab.completed.size,
-                    open = completedOpen,
-                    onToggle = { completedOpen = !completedOpen },
+        completedSection(tab, today, actions, completedOpen, onToggle = { completedOpen = !completedOpen })
+    }
+}
+
+/** 「完了（N件）」と、開いているときの完了したカード。完了も未完了もなければ、空の言葉 */
+private fun LazyListScope.completedSection(
+    tab: ListTab,
+    today: LocalDate,
+    actions: TasksActions,
+    open: Boolean,
+    onToggle: () -> Unit,
+) {
+    if (tab.completed.isNotEmpty()) {
+        item(key = "completed-header") {
+            CompletedHeader(
+                count = tab.completed.size,
+                open = open,
+                onToggle = onToggle,
+                modifier = Modifier.animateItem(),
+            )
+        }
+        if (open) {
+            items(tab.completed, key = { it.task.id.value }) { card ->
+                TaskCard(
+                    card = card,
+                    today = today,
+                    onCompletedChange = { actions.setCompleted(card.task.id, it) },
+                    onClick = { actions.openTask(card.task.id) },
                     modifier = Modifier.animateItem(),
                 )
             }
-            if (completedOpen) {
-                items(tab.completed, key = { it.task.id.value }) { card ->
-                    TaskCard(
-                        card = card,
-                        today = today,
-                        onCompletedChange = { actions.setCompleted(card.task.id, it) },
-                        onClick = { actions.openTask(card.task.id) },
-                        modifier = Modifier.animateItem(),
-                    )
-                }
-            }
-        } else if (tab.active.isEmpty()) {
-            item(key = "empty") {
-                Message(stringResource(R.string.tasks_empty_list), modifier = Modifier.fillParentMaxSize())
-            }
+        }
+    } else if (tab.active.isEmpty()) {
+        item(key = "empty") {
+            Message(stringResource(R.string.tasks_empty_list), modifier = Modifier.fillParentMaxSize())
         }
     }
 }

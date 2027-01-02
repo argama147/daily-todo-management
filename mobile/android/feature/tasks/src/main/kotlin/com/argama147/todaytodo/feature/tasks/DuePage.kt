@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
@@ -33,9 +36,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.argama147.todo.shared.model.DueCategory
+import com.argama147.todo.shared.model.TaskId
 import kotlinx.datetime.LocalDate
 
-internal val ListPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+/** ＋ボタンで最後のカードが隠れないように、一覧の下に足す余白（ボタンの高さ56dp ＋ 余白16dp × 2） */
+internal val AddButtonClearance = 88.dp
+
+internal val ListPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 12.dp + AddButtonClearance)
 internal val CardSpacing = Arrangement.spacedBy(8.dp)
 
 private const val LOADING_CARD_COUNT = 5
@@ -45,7 +52,14 @@ private const val LOADING_LABEL_WIDTH = 0.4f
 /** 期限別の1区分 */
 @Composable
 internal fun DuePage(tab: DueTab, nothingForToday: Boolean, today: LocalDate, actions: TasksActions) {
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = ListPadding, verticalArrangement = CardSpacing) {
+    val listState = rememberLazyListState()
+    ScrollToTopOnNewFirst(listState, tab.cards.firstOrNull()?.task?.id)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        contentPadding = ListPadding,
+        verticalArrangement = CardSpacing,
+    ) {
         if (tab.cards.isEmpty()) {
             // 空のときも引っ張って更新できるように、一覧の中に置く
             item { Message(emptyText(tab.category, nothingForToday), modifier = Modifier.fillParentMaxSize()) }
@@ -60,6 +74,17 @@ internal fun DuePage(tab: DueTab, nothingForToday: Boolean, today: LocalDate, ac
             )
         }
     }
+}
+
+/**
+ * 一番上まで見ているときに、新しいカードが先頭に入ったら、見える位置に戻す。
+ * LazyColumn は今のカードの位置を保つので、そのままでは新しいカードが上に隠れる。
+ * 先頭が替わる前の位置は、この再構成の時点ではまだ前の並びのまま
+ */
+@Composable
+internal fun ScrollToTopOnNewFirst(listState: LazyListState, firstId: TaskId?) {
+    val wasAtTop = !listState.canScrollBackward
+    LaunchedEffect(firstId) { if (wasAtTop) listState.scrollToItem(0) }
 }
 
 @Composable

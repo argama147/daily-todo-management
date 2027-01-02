@@ -26,6 +26,10 @@ internal data class TasksActions(
     val messageShown: () -> Unit = {},
     /** カードのタップで、詳細を開く */
     val openTask: (TaskId) -> Unit = {},
+    /** ＋。見えているタブから決めた、はじめの期限とリストで、追加のシートを開く */
+    val addTask: (AddStart) -> Unit = {},
+    /** 追加の失敗の通知の「入力に戻る」。入力した中身のまま、シートを開き直す */
+    val reopenAdd: (NewTask) -> Unit = {},
     /** 保存できなかった文字の通知の「入力に戻る」。入力した文字のまま、詳細を開き直す */
     val reopenDetail: (TaskId, List<TaskEdit>) -> Unit = { _, _ -> },
 )

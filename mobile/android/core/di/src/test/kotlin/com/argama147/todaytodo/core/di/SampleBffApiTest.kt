@@ -1,7 +1,10 @@
 package com.argama147.todaytodo.core.di
 
+import com.argama147.todo.shared.model.AppError
+import com.argama147.todo.shared.model.AppException
 import com.argama147.todo.shared.model.TaskId
 import com.argama147.todo.shared.model.TaskListId
+import com.argama147.todo.shared.network.CreateTaskRequest
 import com.argama147.todo.shared.network.MoveTaskRequest
 import com.argama147.todo.shared.network.TaskDto
 import kotlinx.coroutines.test.runTest
@@ -74,5 +77,29 @@ class SampleBffApiTest {
         api.deleteTask(task.listId, task.id)
 
         assertTrue(tasks().none { it.id == task.id })
+    }
+
+    /** 追加したタスクはリストの先頭に入り、ほかのタスクは1つずつ後ろにずれる */
+    @Test
+    fun createTask_goesFirstAndShiftsOthers() = runTest {
+        val before = tasks().filter { it.listId == TaskListId("買い物") && it.parentId == null }.sortedBy { it.position }
+
+        val created = api.createTask(TaskListId("買い物"), CreateTaskRequest("パンを買う", null, null))
+
+        val after = tasks().filter { it.listId == TaskListId("買い物") && it.parentId == null }.sortedBy { it.position }
+        assertEquals(listOf(created.id) + before.map { it.id }, after.map { it.id })
+        assertEquals("パンを買う", after.first().title)
+    }
+
+    /** タイトルに「失敗テスト」を含む追加だけは Network で失敗し、何も増えない */
+    @Test
+    fun createTask_withFailingTitle_failsWithNetwork() = runTest {
+        val before = tasks().size
+
+        val failure = runCatching { api.createTask(TaskListId("仕事"), CreateTaskRequest("失敗テストです", null, null)) }
+            .exceptionOrNull() as AppException
+
+        assertEquals(AppError.Network, failure.error)
+        assertEquals(before, tasks().size)
     }
 }

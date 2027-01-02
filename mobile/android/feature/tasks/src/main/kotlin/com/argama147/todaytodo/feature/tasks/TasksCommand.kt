@@ -39,6 +39,9 @@ sealed interface TasksCommand {
     /** 削除する。確認なしで送り、「元に戻す」を出す。[subtaskCount] は、削除する前に数えたサブタスクの数 */
     data class Delete(val taskId: TaskId, val title: String, val subtaskCount: Int) : TasksCommand
 
+    /** 追加する。追加のシートを閉じた後も、一覧が送り、結果を伝える（U3） */
+    data class Create(val task: NewTask) : TasksCommand
+
     /** 完了にする。一覧で完了にしたときと同じ通知を出す */
     data class Complete(val taskId: TaskId) : TasksCommand
 }

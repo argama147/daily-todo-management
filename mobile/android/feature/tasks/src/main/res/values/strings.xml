@@ -31,6 +31,12 @@
     <string name="tasks_message_completed">「%1$s」を「%2$s」に移しました</string>
     <string name="tasks_message_reopened_to">「%1$s」を「%2$s」に戻しました</string>
     <string name="tasks_message_reopened">「%1$s」を未完了に戻しました</string>
+    <string name="tasks_open">開く</string>
+    <string name="tasks_message_added">「%1$s」に追加しました</string>
+    <string name="tasks_add_failed">追加できませんでした</string>
+    <string name="tasks_reason_add_list_not_found">リストが見つかりません。ほかのリストを選んでください</string>
+    <string name="tasks_add_button">タスクを追加</string>
+    <string name="tasks_adding">追加しています</string>
     <string name="tasks_undo">元に戻す</string>
     <string name="tasks_back_to_input">入力に戻る</string>
     <string name="tasks_edit_failed">「%1$s」を保存できませんでした</string>

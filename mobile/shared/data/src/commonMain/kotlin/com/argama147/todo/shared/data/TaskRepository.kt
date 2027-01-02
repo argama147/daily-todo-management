@@ -74,6 +74,11 @@ data class TaskSnapshot(
     val truncated: Boolean,
     /** 追加・変更・移動の応答を待っているタスク */
     val savingTaskIds: Set<TaskId>,
+    /**
+     * 追加の応答を待っている仮のカード。受け付けられても失敗しても外れる。
+     * ID が替わる前に操作すると古い ID で失敗するので、画面は操作を受け付けない。
+     */
+    val creatingTaskIds: Set<TaskId> = emptySet(),
     /** 取り消せる削除。後から消したものが最後。「元に戻す」は、ここにある間だけ出す */
     val undoableDeletes: List<Task>,
 )

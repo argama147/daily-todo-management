@@ -86,23 +86,42 @@ private fun ListSheet(state: TaskDetailUiState.Content, onSelect: (TaskListId) -
     ModalBottomSheet(onDismissRequest = onDismiss) { ListSheetContent(state, onSelect) }
 }
 
-/** シートの中身。画像のテストでは、これだけを撮る */
+/** 詳細のリストのシートの中身。画像のテストでは、これだけを撮る */
 @Composable
 internal fun ListSheetContent(state: TaskDetailUiState.Content, onSelect: (TaskListId) -> Unit) {
+    val note = when {
+        state.parent != null -> stringResource(R.string.detail_list_sheet_subtask, state.parent.title)
+        state.subtasks.isNotEmpty() -> stringResource(R.string.detail_list_sheet_with_subtasks)
+        else -> null
+    }
+    ListChoiceContent(
+        title = stringResource(R.string.detail_list_sheet_title),
+        note = note,
+        lists = state.lists,
+        currentId = state.task.listId,
+        onSelect = onSelect,
+    )
+}
+
+/**
+ * リストを選ぶシートの中身。詳細の移動と、追加のシートが使う。
+ * 見出しと説明は上に残し、リストの行だけをスクロールする。開いたとき、いまのリストが見える位置にする
+ * （リストが多くても、最後まで選べる）
+ */
+@Composable
+internal fun ListChoiceContent(
+    title: String,
+    note: String?,
+    lists: List<TaskList>,
+    currentId: TaskListId?,
+    onSelect: (TaskListId) -> Unit,
+) {
     Column(modifier = Modifier.padding(bottom = 24.dp)) {
         Text(
-            stringResource(R.string.detail_list_sheet_title),
+            title,
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
         )
-        val note = when {
-            state.parent != null ->
-                stringResource(R.string.detail_list_sheet_subtask, state.parent.title)
-
-            state.subtasks.isNotEmpty() -> stringResource(R.string.detail_list_sheet_with_subtasks)
-
-            else -> null
-        }
         if (note != null) {
             Text(
                 note,
@@ -111,12 +130,11 @@ internal fun ListSheetContent(state: TaskDetailUiState.Content, onSelect: (TaskL
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             )
         }
-        // 見出しと説明は上に残し、リストの行だけをスクロールする。開いたとき、いまのリストが見える位置にする
-        val currentIndex = state.lists.indexOfFirst { it.id == state.task.listId }
+        val currentIndex = lists.indexOfFirst { it.id == currentId }
         val listState = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 1).coerceAtLeast(0))
         LazyColumn(state = listState, modifier = Modifier.weight(1f, fill = false).testTag(LIST_SHEET_ROWS_TAG)) {
-            items(state.lists, key = { it.id.value }) { list ->
-                ListChoice(list, current = list.id == state.task.listId, onSelect = { onSelect(list.id) })
+            items(lists, key = { it.id.value }) { list ->
+                ListChoice(list, current = list.id == currentId, onSelect = { onSelect(list.id) })
             }
         }
     }

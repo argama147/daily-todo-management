@@ -106,9 +106,9 @@ class TasksNoticesTest {
         assertNull(content(viewModel).message)
     }
 
-    /** 3: 順番は、削除の「元に戻す」、入力に戻る、失敗、ほかの通知 */
+    /** 3: 順番は、削除の「元に戻す」、操作の失敗、ほかの通知、入力に戻る（2027-01-02 に入れ替え） */
     @Test
-    fun noticeOrder_undoThenEditThenFailureThenOther() = runTest {
+    fun noticeOrder_undoThenFailureThenOtherThenEdit() = runTest {
         val viewModel = viewModel()
         viewModel.onCompletedChanged(seeds.id, completed = true)
         viewModel.onOperationWatched(
@@ -125,11 +125,11 @@ class TasksNoticesTest {
 
         assertInstanceOf(TasksMessage.Deleted::class.java, content(viewModel).message)
         viewModel.onMessageShown()
-        assertInstanceOf(TasksMessage.EditFailed::class.java, content(viewModel).message)
-        viewModel.onMessageShown()
         assertInstanceOf(TasksMessage.OperationFailed::class.java, content(viewModel).message)
         viewModel.onMessageShown()
         assertInstanceOf(TasksMessage.Completed::class.java, content(viewModel).message)
+        viewModel.onMessageShown()
+        assertInstanceOf(TasksMessage.EditFailed::class.java, content(viewModel).message)
     }
 
     /** 4: 期限を送っている途中で削除し、「元に戻す」で戻した後に失敗したら、一覧で伝える */
