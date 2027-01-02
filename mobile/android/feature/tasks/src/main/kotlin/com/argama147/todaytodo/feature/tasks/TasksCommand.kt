@@ -23,6 +23,25 @@ sealed interface TasksCommand {
         val outcome: Deferred<Result<Task>>,
     ) : TasksCommand
 
+    /**
+     * 詳細を閉じたときに送っていた、文字以外の操作。もう一度送らず、[outcome] を待って、失敗したら一覧の通知で伝える。
+     * 成功したら何も出さない
+     */
+    data class WatchOperation(
+        val taskId: TaskId,
+        val operation: WatchedOperation,
+        val outcome: Deferred<Result<Task>>,
+    ) : TasksCommand
+
+    /** 詳細で保存できた文字。同じ欄の古い失敗の通知は、押すと新しい文字を古い文字で上書きするので、出さない */
+    data class EditSaved(val taskId: TaskId, val edit: TaskEdit) : TasksCommand
+
+    /** 削除する。確認なしで送り、「元に戻す」を出す。[subtaskCount] は、削除する前に数えたサブタスクの数 */
+    data class Delete(val taskId: TaskId, val title: String, val subtaskCount: Int) : TasksCommand
+
     /** 完了にする。一覧で完了にしたときと同じ通知を出す */
     data class Complete(val taskId: TaskId) : TasksCommand
 }
+
+/** 詳細を閉じた後に、一覧が結果を伝える操作 */
+enum class WatchedOperation { MOVE_LIST, DUE, REOPEN, REVERT }

@@ -41,7 +41,16 @@ class FakeTaskRepository(initial: TaskSnapshot? = null) : TaskRepository {
      */
     var editGate: CompletableDeferred<AppError?>? = null
 
-    private val pendingDeletes = mutableMapOf<TaskId, CompletableDeferred<DeleteOutcome>>()
+    /**
+     * 入れておくと、complete するまで [moveTask] が終わらない。complete に渡した理由で失敗し、null なら成功する。
+     * 失敗したときは、一覧を元のリストに戻す。移している途中の画面を確かめるときに使う
+     */
+    var moveGate: CompletableDeferred<AppError?>? = null
+
+    /** false にすると、削除したタスクを [TaskSnapshot.undoableDeletes] に入れない（取り消せる間がなかった場合） */
+    var listDeletesAsUndoable = true
+
+    private val pendingDeletes = mutableMapOf<TaskId, CompletableDeferred<Result<DeleteOutcome>>>()
     private var createdCount = 0
 
     override suspend fun refresh(): Result<Unit> {
@@ -77,32 +86,77 @@ class FakeTaskRepository(initial: TaskSnapshot? = null) : TaskRepository {
         taskId: TaskId,
         previousId: TaskId?,
         destinationListId: TaskListId?,
-    ): Result<Task> = call(TaskCall.Move(taskId, previousId, destinationListId)) {
-        replace(taskId) { it.copy(listId = destinationListId ?: it.listId) }
+    ): Result<Task> {
+        val gate = moveGate ?: return call(TaskCall.Move(taskId, previousId, destinationListId)) {
+            moved(taskId, destinationListId)
+        }
+        calls += TaskCall.Move(taskId, previousId, destinationListId)
+        val before = snapshot.value
+        moved(taskId, destinationListId)
+        val reason = gate.await()
+        return if (reason == null) {
+            Result.success(find(taskId))
+        } else {
+            snapshot.value = before
+            Result.failure(AppException(reason))
+        }
     }
 
-    /** 一覧から外し、[undoDelete] か [sendPendingDeletes] が呼ばれるまで待つ。時間がたっても自分では進まない */
+    /** 別のリストへ移すと、サブタスクも一緒に動き、移した先の一番上の階層になる。先頭への並べ替えまではまねない */
+    private fun moved(taskId: TaskId, destinationListId: TaskListId?): Task {
+        val task = find(taskId)
+        if (destinationListId == null || destinationListId == task.listId) return task
+        val moving = mutableSetOf(taskId)
+        do {
+            val added = moving.addAll(allTasks().filter { it.parentId in moving }.map { it.id })
+        } while (added)
+        updateSnapshot { current ->
+            current.copy(
+                tasks = current.tasks.map {
+                    when (it.id) {
+                        taskId -> it.copy(listId = destinationListId, parentId = null)
+                        in moving -> it.copy(listId = destinationListId)
+                        else -> it
+                    }
+                },
+            )
+        }
+        return find(taskId)
+    }
+
+    /**
+     * 一覧から外し、[undoDelete]、[sendPendingDeletes]、[failPendingDelete] のどれかが呼ばれるまで待つ。
+     * 時間がたっても自分では進まない。サブタスクも一緒に外す。[TaskSnapshot.undoableDeletes] に入れるのは親だけ
+     */
     override suspend fun deleteTask(taskId: TaskId): Result<DeleteOutcome> {
         calls += TaskCall.Delete(taskId)
         val task = find(taskId)
-        val pending = CompletableDeferred<DeleteOutcome>()
+        val pending = CompletableDeferred<Result<DeleteOutcome>>()
         pendingDeletes[taskId] = pending
-        updateSnapshot { it.copy(tasks = it.tasks - task, undoableDeletes = it.undoableDeletes + task) }
+        val subtasks = allTasks().filter { it.parentId == taskId }
+        updateSnapshot {
+            val undoable = if (listDeletesAsUndoable) it.undoableDeletes + task else it.undoableDeletes
+            it.copy(tasks = it.tasks - task - subtasks.toSet(), undoableDeletes = undoable)
+        }
 
-        val outcome = pending.await()
-        val result = if (outcome == DeleteOutcome.DELETED) result { outcome } else Result.success(outcome)
+        val result = pending.await()
         updateSnapshot { it.copy(undoableDeletes = it.undoableDeletes - task) }
-        if (result.getOrNull() != DeleteOutcome.DELETED) updateSnapshot { it.copy(tasks = it.tasks + task) }
+        if (result.getOrNull() != DeleteOutcome.DELETED) updateSnapshot { it.copy(tasks = it.tasks + task + subtasks) }
         return result
     }
 
     override fun undoDelete(taskId: TaskId): Boolean =
-        pendingDeletes.remove(taskId)?.complete(DeleteOutcome.UNDONE) ?: false
+        pendingDeletes.remove(taskId)?.complete(Result.success(DeleteOutcome.UNDONE)) ?: false
 
     override suspend fun sendPendingDeletes() {
         val pending = pendingDeletes.values.toList()
         pendingDeletes.clear()
-        pending.forEach { it.complete(DeleteOutcome.DELETED) }
+        pending.forEach { it.complete(result { DeleteOutcome.DELETED }) }
+    }
+
+    /** 待っている削除を、[reason] で失敗させる。カードは一覧に戻る。送り始めた後の失敗をまねる */
+    fun failPendingDelete(taskId: TaskId, reason: AppError) {
+        pendingDeletes.remove(taskId)?.complete(Result.failure(AppException(reason)))
     }
 
     override suspend fun undo(id: TaskHistoryItemId): Result<Unit> = call(TaskCall.Undo(id)) {
@@ -123,7 +177,9 @@ class FakeTaskRepository(initial: TaskSnapshot? = null) : TaskRepository {
     private fun <T> result(block: () -> T): Result<T> =
         failure?.let { Result.failure(AppException(it)) } ?: Result.success(block())
 
-    private fun find(taskId: TaskId): Task = checkNotNull(snapshot.value?.tasks?.find { it.id == taskId }) {
+    private fun allTasks(): List<Task> = snapshot.value?.tasks.orEmpty()
+
+    private fun find(taskId: TaskId): Task = checkNotNull(allTasks().find { it.id == taskId }) {
         "一覧に $taskId がない。testSnapshot で先に入れておく"
     }
 

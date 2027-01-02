@@ -13,6 +13,8 @@ import com.argama147.todaytodo.core.testing.testTask
 import com.argama147.todaytodo.feature.taskdetail.TaskDetailUiState.Content
 import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.Task
+import com.argama147.todo.shared.model.TaskList
+import com.argama147.todo.shared.model.TaskListId
 import com.argama147.todo.shared.model.TaskStatus
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -117,6 +119,35 @@ class TaskDetailScreenshotTest {
     @Test
     fun calendar() = capture("taskdetail_calendar", content(cleaning), datePickerOpen = true)
 
+    /** リストを選ぶシートの中身。いまのリストに印が付く */
+    @Test
+    fun listSheet() = captureSheet("taskdetail_list_sheet", content(cleaning, subtasks = twoSubtasks))
+
+    /** サブタスクを移すときは、親から外れることを伝える */
+    @Test
+    fun listSheetForSubtask() = captureSheet(
+        "taskdetail_list_sheet_subtask",
+        content(
+            testTask("fan", title = "換気扇を洗う", due = LocalDate(2027, 1, 4)),
+            parent = RelatedTask("大掃除", today, completed = false),
+        ),
+    )
+
+    /** リストが21個あるとき。見出しは上に残り、行だけがスクロールし、いまのリスト（13番目）が見える */
+    @Test
+    fun listSheetManyLists() {
+        val lists = (1..21).map { TaskList(TaskListId("list$it"), "リスト$it") }
+        captureSheet(
+            "taskdetail_list_sheet_many",
+            content(cleaning.copy(listId = TaskListId("list13")), lists = lists),
+        )
+    }
+
+    private val twoSubtasks = listOf(
+        RelatedTask("換気扇を洗う", LocalDate(2027, 1, 4), completed = false),
+        RelatedTask("窓をふく", null, completed = true),
+    )
+
     private fun content(
         task: Task,
         parent: RelatedTask? = null,
@@ -124,9 +155,15 @@ class TaskDetailScreenshotTest {
         editing: TextEdit? = null,
         retained: List<TextEdit> = emptyList(),
         completedAt: LocalDateTime? = null,
+        lists: List<TaskList> = listOf(
+            TaskList(TaskListId("work"), "仕事"),
+            TaskList(task.listId, "家のこと"),
+            TaskList(TaskListId("shopping"), "買い物"),
+        ),
     ) = Content(
         task = task,
         listTitle = "家のこと",
+        lists = lists,
         today = today,
         nextWeek = LocalDate(2027, 1, 4),
         updatedAt = LocalDateTime(2026, 12, 28, 21, 40),
@@ -159,6 +196,26 @@ class TaskDetailScreenshotTest {
             compose.onRoot().captureRoboImage(
                 "${name}_${if (isDark) "dark" else "light"}.png",
                 roborazziOptions = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.5)),
+            )
+        }
+    }
+
+    private fun captureSheet(name: String, state: Content) {
+        val options = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.5))
+        var dark by mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            TodoTheme(darkTheme = dark, dynamicColor = false) {
+                Surface { ListSheetContent(state, onSelect = {}) }
+            }
+        }
+        for (isDark in listOf(false, true)) {
+            dark = isDark
+            Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
+            compose.onRoot().captureRoboImage(
+                "${name}_${if (isDark) "dark" else "light"}.png",
+                roborazziOptions = options,
             )
         }
     }

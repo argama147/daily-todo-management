@@ -41,6 +41,8 @@ fun TaskDetailRoute(
             cancel = viewModel::onCancel,
             cancelRetained = viewModel::onCancelRetained,
             selectDue = viewModel::onDueSelected,
+            moveToList = viewModel::onMoveToList,
+            delete = viewModel::onDelete,
         )
     }
     val currentOnClose by rememberUpdatedState(onClose)

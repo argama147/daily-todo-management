@@ -39,6 +39,7 @@ fun TasksRoute(
             selectSortOrder = viewModel::onSortOrderSelected,
             setCompleted = viewModel::onCompletedChanged,
             undoCompleted = { viewModel.onCompletedChanged(it, completed = false, fromUndo = true) },
+            undoDeleted = viewModel::onDeleteUndone,
             moveTask = viewModel::onTaskMoved,
             messageShown = viewModel::onMessageShown,
             openTask = { onOpenTask(it) },
@@ -53,7 +54,17 @@ fun TasksRoute(
         currentCommands.collect { command ->
             when (command) {
                 is TasksCommand.SaveEdit -> viewModel.onEditSubmitted(command.taskId, command.edit)
+
                 is TasksCommand.WatchEdit -> viewModel.onEditWatched(command.taskId, command.edit, command.outcome)
+
+                is TasksCommand.WatchOperation ->
+                    viewModel.onOperationWatched(command.taskId, command.operation, command.outcome)
+
+                is TasksCommand.EditSaved -> viewModel.onEditSaved(command.taskId, command.edit)
+
+                is TasksCommand.Delete ->
+                    viewModel.onDeleteRequested(command.taskId, command.title, command.subtaskCount)
+
                 is TasksCommand.Complete -> viewModel.onCompletedChanged(command.taskId, completed = true)
             }
         }

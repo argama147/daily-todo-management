@@ -19,6 +19,8 @@ internal data class TasksActions(
     val setCompleted: (TaskId, completed: Boolean) -> Unit = { _, _ -> },
     /** 完了にした通知の「元に戻す」。未完了に戻し、戻した通知は出さない */
     val undoCompleted: (TaskId) -> Unit = {},
+    /** 削除の通知の「元に戻す」 */
+    val undoDeleted: (TaskId) -> Unit = {},
     /** 同じ親の中で、previousId の直後に置く。null なら先頭 */
     val moveTask: (TaskId, previousId: TaskId?) -> Unit = { _, _ -> },
     val messageShown: () -> Unit = {},

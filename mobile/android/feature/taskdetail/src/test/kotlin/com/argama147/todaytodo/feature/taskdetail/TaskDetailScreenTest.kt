@@ -1,20 +1,34 @@
 package com.argama147.todaytodo.feature.taskdetail
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import com.argama147.todaytodo.core.designsystem.TodoTheme
 import com.argama147.todaytodo.core.testing.FakeTaskRepository
+import com.argama147.todaytodo.core.testing.TEST_LIST
 import com.argama147.todaytodo.core.testing.TaskCall
 import com.argama147.todaytodo.core.testing.testSnapshot
 import com.argama147.todaytodo.core.testing.testTask
 import com.argama147.todo.shared.model.TaskEdit
 import com.argama147.todo.shared.model.TaskId
+import com.argama147.todo.shared.model.TaskList
+import com.argama147.todo.shared.model.TaskListId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -146,6 +160,103 @@ class TaskDetailScreenTest {
         assertEquals(listOf(DetailResult(completed = true)), closes)
     }
 
+    /** ごみ箱を押すと、確認なしで閉じ、削除を一覧に頼む（U2） */
+    @Test
+    fun deleteButton_closesWithDelete() {
+        show()
+
+        compose.onNodeWithContentDescription("削除").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(DetailResult(delete = DeletedTask("大掃除", 0))), closes)
+    }
+
+    /** リストの欄を押すとシートが出て、選ぶとすぐ移す。詳細は閉じない */
+    @Test
+    fun listField_opensSheetAndMoves() {
+        useTwoLists()
+        show()
+
+        compose.onNodeWithContentDescription("リストを移す。いまはマイタスク").performClick()
+        compose.onNodeWithText("移すリストを選ぶ").assertIsDisplayed()
+        compose.onNodeWithContentDescription("庭").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(TaskCall.Move(TaskId("cleaning"), null, TaskListId("garden"))), repository.calls)
+        assertEquals(emptyList<DetailResult>(), closes)
+        compose.onNodeWithText("移すリストを選ぶ").assertDoesNotExist()
+    }
+
+    /** シートでは、いまのリストに印を付ける。いまのリストを選んだら、何も送らずに閉じる */
+    @Test
+    fun currentList_isMarkedAndSendsNothing() {
+        useTwoLists()
+        show()
+
+        compose.onNodeWithContentDescription("リストを移す。いまはマイタスク").performClick()
+        compose.onNodeWithContentDescription("マイタスク、いまのリスト").performClick()
+        compose.waitForIdle()
+
+        assertEquals(emptyList<TaskCall>(), repository.calls)
+        compose.onNodeWithText("移すリストを選ぶ").assertDoesNotExist()
+    }
+
+    /** 読み上げと同じ操作（OnClick）でも、行を選べる */
+    @Test
+    fun listRow_canBeSelectedBySemanticsAction() {
+        useTwoLists()
+        show()
+
+        compose.onNodeWithContentDescription("リストを移す。いまはマイタスク").performClick()
+        compose.onNodeWithContentDescription("庭").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+
+        assertEquals(listOf(TaskCall.Move(TaskId("cleaning"), null, TaskListId("garden"))), repository.calls)
+    }
+
+    /** リストが21個あっても、最後のリストまでスクロールして選べる（シートは画面に入りきらない） */
+    @Test
+    fun manyLists_canScrollToLastAndMove() {
+        val lists = (1..21).map { TaskList(TaskListId("list$it"), "リスト$it") }
+        repository.snapshot.value = testSnapshot(
+            testTask("cleaning", title = "大掃除", due = today).copy(listId = TaskListId("list1")),
+            lists = lists,
+        )
+        show()
+
+        compose.onNodeWithContentDescription("リストを移す。いまはリスト1").performClick()
+        compose.onNodeWithContentDescription("リスト21").assertDoesNotExist()
+        compose.onNodeWithTag(LIST_SHEET_ROWS_TAG).performScrollToNode(hasContentDescription("リスト21"))
+        compose.onNodeWithContentDescription("リスト21").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(TaskCall.Move(TaskId("cleaning"), null, TaskListId("list21"))), repository.calls)
+    }
+
+    /** メモの URL を押しても、編集は始まらない。ブラウザで開くだけ（それ以外の所を押すと編集が始まる） */
+    @Test
+    fun notesUrl_tap_doesNotStartEditing() {
+        repository.snapshot.value = testSnapshot(
+            testTask("cleaning", title = "大掃除", due = today).copy(notes = "https://example.com/estimate"),
+        )
+        show()
+
+        compose.onNodeWithText("https://example.com/estimate").performTouchInput { click(Offset(20f, height / 2f)) }
+        compose.waitForIdle()
+
+        assertEquals(listOf("https://example.com/estimate"), openedUris)
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
+
+    private val openedUris = mutableListOf<String>()
+
+    private fun useTwoLists() {
+        repository.snapshot.value = testSnapshot(
+            testTask("cleaning", title = "大掃除", due = today).copy(notes = "窓と換気扇"),
+            lists = listOf(TEST_LIST, TaskList(TaskListId("garden"), "庭")),
+        )
+    }
+
     private fun show() {
         val viewModel = TaskDetailViewModel(
             taskId = "cleaning",
@@ -153,14 +264,21 @@ class TaskDetailScreenTest {
             repository = repository,
             dateSource = { DetailDate(today, TimeZone.UTC) },
         )
+        val uriHandler = object : UriHandler {
+            override fun openUri(uri: String) {
+                openedUris += uri
+            }
+        }
         compose.setContent {
-            TodoTheme(dynamicColor = false) {
-                TaskDetailRoute(
-                    taskId = "cleaning",
-                    drafts = emptyList(),
-                    onClose = { closes += it },
-                    viewModel = viewModel,
-                )
+            CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+                TodoTheme(dynamicColor = false) {
+                    TaskDetailRoute(
+                        taskId = "cleaning",
+                        drafts = emptyList(),
+                        onClose = { closes += it },
+                        viewModel = viewModel,
+                    )
+                }
             }
         }
     }

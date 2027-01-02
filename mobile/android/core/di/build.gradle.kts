@@ -1,5 +1,6 @@
 plugins {
     id("todo.android.library")
+    id("todo.android.junit5")
     alias(libs.plugins.ksp)
 }
 
@@ -12,4 +13,9 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.ktor.client.okhttp)
+}
+
+dependencies {
+    // SampleBffApi の動きを確かめる
+    testImplementation(project(":core:testing"))
 }

@@ -2,6 +2,7 @@ package com.argama147.todaytodo.feature.tasks
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.argama147.todo.shared.data.DeleteOutcome
 import com.argama147.todo.shared.data.SettingsRepository
 import com.argama147.todo.shared.data.TaskRepository
 import com.argama147.todo.shared.data.TaskSnapshot
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.toLocalDateTime
 import javax.inject.Inject
+import kotlin.reflect.KClass
 import kotlin.time.Duration.Companion.seconds
 
 /** 一覧画面。並べ分けは共通ビルドの TaskCategorizer がし、ここでは設定・日付・更新の様子と合わせる。 */
@@ -50,6 +53,16 @@ class TasksViewModel @Inject constructor(
     private val notices = MutableStateFlow(Notices())
     private var refreshJob: Job? = null
 
+    /** 文字の保存の順番。あとの保存が成功したら、前の保存の失敗は伝えない */
+    private var editCount = 0
+    private val savedAt = mutableMapOf<Pair<TaskId, KClass<out TaskEdit>>, Int>()
+
+    /** 削除した、または削除を頼まれたタスク。書きかけの文字は保存せずに捨てるので、入力に戻る通知を出さない */
+    private val deleted = mutableSetOf<TaskId>()
+
+    /** 削除を待つ間に、詳細から渡された操作が失敗した。「元に戻す」で戻ったときだけ伝える */
+    private val heldFailures = mutableMapOf<TaskId, MutableList<TasksMessage.OperationFailed>>()
+
     val uiState: StateFlow<TasksUiState> = combine(
         settingsRepository.settings,
         taskRepository.snapshot,
@@ -65,6 +78,15 @@ class TasksViewModel @Inject constructor(
             // 操作の後に TaskRepository が取り直したときも、もう前回の内容ではない。最初の1つは前回の一覧
             taskRepository.snapshot.mapNotNull { it?.fetchedAt }.distinctUntilChanged().drop(1).collect {
                 refreshState.update { it.copy(upToDate = true) }
+            }
+        }
+        viewModelScope.launch {
+            // 取り消せる間だけ「元に戻す」を出す。5秒を数えるのは TaskRepository で、ここでは数えない
+            var previous = emptySet<TaskId>()
+            taskRepository.snapshot.filterNotNull().collect { snapshot ->
+                val now = snapshot.undoableDeletes.map { it.id }.toSet()
+                (previous - now).forEach { id -> notices.update { it.withoutDeleted(id) } }
+                previous = now
             }
         }
     }
@@ -121,7 +143,7 @@ class TasksViewModel @Inject constructor(
                     notices.update { it.showing(reopened) }
                 }
             }
-            operate(if (completed) TaskAction.COMPLETE else TaskAction.REOPEN) {
+            operate(if (completed) TaskAction.COMPLETE else TaskAction.REOPEN, resultOf = taskId) {
                 taskRepository.editTask(taskId, TaskEdit.Completion(completed))
             }
         }
@@ -136,21 +158,96 @@ class TasksViewModel @Inject constructor(
      * 失敗したときは、入力した文字のまま詳細を開き直せるように、文字を通知に持たせる
      */
     fun onEditSubmitted(taskId: TaskId, edit: TaskEdit) {
-        val title = taskRepository.snapshot.value?.tasks?.firstOrNull { it.id == taskId }?.title.orEmpty()
-        viewModelScope.launch { editFailure(taskId, title, edit, taskRepository.editTask(taskId, edit)) }
+        val title = titleOf(taskId)
+        val order = ++editCount
+        viewModelScope.launch { editResult(taskId, title, edit, order, taskRepository.editTask(taskId, edit)) }
     }
 
     /** 詳細を閉じたときに送っていた保存の結果を待つ。送り直さず、失敗したときだけ通知で伝える（U1） */
     fun onEditWatched(taskId: TaskId, edit: TaskEdit, outcome: Deferred<Result<Task>>) {
-        val title = taskRepository.snapshot.value?.tasks?.firstOrNull { it.id == taskId }?.title.orEmpty()
-        viewModelScope.launch { editFailure(taskId, title, edit, outcome.await()) }
+        val title = titleOf(taskId)
+        val order = ++editCount
+        viewModelScope.launch { editResult(taskId, title, edit, order, outcome.await()) }
     }
 
-    private fun editFailure(taskId: TaskId, title: String, edit: TaskEdit, result: Result<Task>) {
+    /** 詳細で保存できた文字。これより前に始めた同じ欄の保存が失敗しても、古い文字の通知は出さない */
+    fun onEditSaved(taskId: TaskId, edit: TaskEdit) {
+        supersede(taskId, edit, ++editCount)
+    }
+
+    /**
+     * 詳細を閉じたときに送っていた、リストの移動・期限・「未完了に戻す」・元の文字への戻しの結果を待つ。
+     * 送り直さず、失敗したときだけ通知で伝える（U2）
+     */
+    fun onOperationWatched(taskId: TaskId, operation: WatchedOperation, outcome: Deferred<Result<Task>>) {
+        viewModelScope.launch {
+            outcome.await().onFailure { cause ->
+                val failure = operationFailed(operation.action, cause)
+                if (taskId in deleted) {
+                    // 削除の「元に戻す」を待っている間の失敗。戻したときに伝える。削除が終われば捨てる
+                    heldFailures.getOrPut(taskId) { mutableListOf() } += failure
+                } else {
+                    notices.update { it.failing(failure) }
+                }
+            }
+        }
+    }
+
+    /**
+     * 詳細のごみ箱。確認なしで送り、「元に戻す」をすぐ出す。そのタスクの入力に戻る通知は出さない（U2）。
+     * サブタスクの数は、詳細が削除する前に数えて渡す。undoableDeletes に入るのは親だけのため
+     */
+    fun onDeleteRequested(taskId: TaskId, title: String, subtaskCount: Int) {
+        // 同じタスクの削除を待っている間は、2つ目を頼まない
+        if (!deleted.add(taskId)) return
+        notices.update { it.withoutEditsOf(taskId).showingDeleted(TasksMessage.Deleted(taskId, title, subtaskCount)) }
+        viewModelScope.launch {
+            taskRepository.deleteTask(taskId)
+                .onSuccess { outcome ->
+                    // 終わった。undoableDeletes に一度も入らなかったときも、「元に戻す」を消す
+                    notices.update { it.withoutDeleted(taskId) }
+                    if (outcome == DeleteOutcome.DELETED) heldFailures -= taskId else releaseHeld(taskId)
+                }
+                .onFailure { cause ->
+                    // カードは TaskRepository が一覧に戻す。この削除の「元に戻す」だけを消し、ほかの削除には触れない
+                    deleted -= taskId
+                    notices.update { it.withoutDeleted(taskId).failing(operationFailed(TaskAction.DELETE, cause)) }
+                    releaseHeld(taskId)
+                }
+        }
+    }
+
+    /** 削除の通知の「元に戻す」。書きかけの文字は戻らない */
+    fun onDeleteUndone(taskId: TaskId) {
+        val restored = taskRepository.undoDelete(taskId)
+        notices.update { it.withoutDeleted(taskId) }
+        // 間に合わなかったら、タスクは消えるので、deleted と取っておいた失敗は変えない
+        if (restored) releaseHeld(taskId)
+    }
+
+    /** 削除を待つ間に届いた失敗を、タスクが戻ったので伝える */
+    private fun releaseHeld(taskId: TaskId) {
+        deleted -= taskId
+        val held = heldFailures.remove(taskId).orEmpty()
+        if (held.isNotEmpty()) notices.update { held.fold(it) { notices, failure -> notices.failing(failure) } }
+    }
+
+    private fun titleOf(taskId: TaskId) =
+        taskRepository.snapshot.value?.tasks?.firstOrNull { it.id == taskId }?.title.orEmpty()
+
+    private fun editResult(taskId: TaskId, title: String, edit: TaskEdit, order: Int, result: Result<Task>) {
+        result.onSuccess { supersede(taskId, edit, order) }
         result.onFailure { cause ->
+            val newerSaved = (savedAt[taskId to edit::class] ?: 0) > order
+            if (taskId in deleted || newerSaved) return@onFailure
             val reason = (cause as? AppException)?.error ?: AppError.Unexpected
             notices.update { it.withEditFailure(TasksMessage.EditFailed(taskId, title, listOf(edit), reason)) }
         }
+    }
+
+    private fun supersede(taskId: TaskId, edit: TaskEdit, order: Int) {
+        savedAt[taskId to edit::class] = order
+        notices.update { it.withoutEditOf(taskId, edit) }
     }
 
     /** 出していた通知を閉じる。まだ待っている通知があれば、次にそれが出る */
@@ -159,11 +256,12 @@ class TasksViewModel @Inject constructor(
     }
 
     /** 失敗したら TaskRepository が一覧を元に戻すので、理由だけを伝える */
-    private fun operate(action: TaskAction, block: suspend () -> Result<Task>) {
+    private fun operate(action: TaskAction, resultOf: TaskId? = null, block: suspend () -> Result<Task>) {
         viewModelScope.launch {
             block().onFailure { cause ->
-                val reason = (cause as? AppException)?.error ?: AppError.Unexpected
-                notices.update { it.showing(TasksMessage.OperationFailed(action, reason)) }
+                // 完了と未完了に戻すは、失敗したら「完了しました」「戻しました」を出さず、失敗だけを伝える
+                val failure = operationFailed(action, cause)
+                notices.update { (if (resultOf != null) it.withoutResultOf(resultOf) else it).failing(failure) }
             }
         }
     }
@@ -177,6 +275,19 @@ class TasksViewModel @Inject constructor(
         val STOP_TIMEOUT = 5.seconds
     }
 }
+
+private fun operationFailed(action: TaskAction, cause: Throwable): TasksMessage.OperationFailed {
+    val reason = (cause as? AppException)?.error ?: AppError.Unexpected
+    return TasksMessage.OperationFailed(action, reason)
+}
+
+private val WatchedOperation.action: TaskAction
+    get() = when (this) {
+        WatchedOperation.MOVE_LIST -> TaskAction.MOVE_LIST
+        WatchedOperation.DUE -> TaskAction.CHANGE_DUE
+        WatchedOperation.REOPEN -> TaskAction.REOPEN
+        WatchedOperation.REVERT -> TaskAction.REVERT
+    }
 
 private fun TasksMessage?.isCompletedOf(taskId: TaskId) = this is TasksMessage.Completed && this.taskId == taskId
 
@@ -192,16 +303,55 @@ private fun reopenedMessage(task: Task, viewMode: ViewMode, date: DeviceDate): T
 }
 
 /**
- * 出す通知と、待っている通知。文字を持った [TasksMessage.EditFailed] は、ほかの通知で上書きしない。
- * 文字の保存の失敗は、タスクごとに1つにまとめ、ほかの通知より先に出す。ほかの通知は、あとから来たものに入れ替わる
+ * 出す通知と、待っている通知。順番は次のとおり。
+ * 1. 削除の「元に戻す」（[urgent]）。5秒しかないので、すぐ出す
+ * 2. 文字を持った [TasksMessage.EditFailed]。消さずに、1. が閉じた後に出す。ほかの通知で上書きしない。
+ *    文字の保存の失敗は、タスクごとに1つにまとめる
+ * 3. 操作の失敗（[TasksMessage.OperationFailed]）。消さずに、2. が閉じた後に、来た順に出す。同じ失敗が続いたら1つ
+ * 4. ほかの通知。あとから来たものに入れ替わる
  */
 private data class Notices(
     val edits: List<TasksMessage.EditFailed> = emptyList(),
+    val urgent: TasksMessage.Deleted? = null,
+    val failures: List<TasksMessage.OperationFailed> = emptyList(),
     val other: TasksMessage? = null,
 ) {
-    val shown: TasksMessage? get() = edits.firstOrNull() ?: other
+    val shown: TasksMessage? get() = urgent ?: edits.firstOrNull() ?: failures.firstOrNull() ?: other
 
     fun showing(message: TasksMessage) = copy(other = message)
+
+    /** 操作の失敗。後から来た通知で消さず、順に出す。待っている最後と同じ失敗は足さない */
+    fun failing(message: TasksMessage.OperationFailed) =
+        if (failures.lastOrNull() == message) this else copy(failures = failures + message)
+
+    /** 完了・未完了に戻すが失敗した。成功の通知は出さない */
+    fun withoutResultOf(taskId: TaskId) = copy(
+        other = other.takeUnless {
+            (it is TasksMessage.Completed && it.taskId == taskId) ||
+                (it is TasksMessage.Reopened && it.taskId == taskId)
+        },
+    )
+
+    /** 続けて削除したときは、最後の1件だけを出す */
+    fun showingDeleted(message: TasksMessage.Deleted) = copy(urgent = message)
+
+    /** 「元に戻す」が使えなくなったか、取り消した。別の削除の通知は消さない */
+    fun withoutDeleted(taskId: TaskId) = if (urgent?.taskId == taskId) copy(urgent = null) else this
+
+    /** そのタスクを削除したので、入力に戻る通知は出さない */
+    fun withoutEditsOf(taskId: TaskId) = copy(edits = edits.filterNot { it.taskId == taskId })
+
+    /** 同じ欄を、あとから保存できた。古い文字の通知から、その欄を外す */
+    fun withoutEditOf(taskId: TaskId, saved: TaskEdit) = copy(
+        edits = edits.mapNotNull { failure ->
+            if (failure.taskId != taskId) {
+                failure
+            } else {
+                failure.copy(edits = failure.edits.filterNot { it.sameFieldAs(saved) })
+                    .takeIf { it.edits.isNotEmpty() }
+            }
+        },
+    )
 
     /** 同じタスクの失敗があれば、文字を足して1つにする。同じ欄の文字は新しいほうにする */
     fun withEditFailure(failure: TasksMessage.EditFailed): Notices {
@@ -213,7 +363,12 @@ private data class Notices(
         return copy(edits = edits.map { if (it === existing) merged else it })
     }
 
-    fun dismissed() = if (edits.isNotEmpty()) copy(edits = edits.drop(1)) else copy(other = null)
+    fun dismissed() = when {
+        urgent != null -> copy(urgent = null)
+        edits.isNotEmpty() -> copy(edits = edits.drop(1))
+        failures.isNotEmpty() -> copy(failures = failures.drop(1))
+        else -> copy(other = null)
+    }
 }
 
 private fun TaskEdit.sameFieldAs(other: TaskEdit) = when (this) {

@@ -37,6 +37,12 @@
     <string name="tasks_complete_failed">完了にできませんでした</string>
     <string name="tasks_reopen_failed">未完了に戻せませんでした</string>
     <string name="tasks_reorder_failed">並べ替えられませんでした</string>
+    <string name="tasks_delete_failed">削除できませんでした</string>
+    <string name="tasks_move_list_failed">リストを移せませんでした</string>
+    <string name="tasks_due_failed">期限を変えられませんでした</string>
+    <string name="tasks_revert_failed">元に戻せませんでした</string>
+    <string name="tasks_message_deleted">「%1$s」を削除しました</string>
+    <string name="tasks_message_deleted_with_subtasks">「%1$s」とサブタスク%2$d件を削除しました</string>
     <string name="tasks_failed_with_reason">%1$s。%2$s</string>
     <string name="tasks_reason_network">電波の届くところで、もう一度試してください</string>
     <string name="tasks_reason_not_found">別の端末で削除されたタスクです</string>

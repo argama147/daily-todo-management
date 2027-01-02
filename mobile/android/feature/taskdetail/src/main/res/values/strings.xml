@@ -11,6 +11,15 @@
     <string name="detail_complete">完了にする</string>
     <string name="detail_reopen">未完了に戻す</string>
 
+    <string name="detail_delete">削除</string>
+    <string name="detail_list_change">リストを移す。いまは%1$s</string>
+    <string name="detail_list_sheet_title">移すリストを選ぶ</string>
+    <string name="detail_list_sheet_current">%1$s、いまのリスト</string>
+    <string name="detail_list_sheet_subtask">移すと、「%1$s」のサブタスクではなくなります</string>
+    <string name="detail_list_sheet_with_subtasks">サブタスクも一緒に移します</string>
+    <string name="detail_list_moving">移しています…</string>
+    <string name="detail_list_move_failed">移せませんでした。%1$s</string>
+
     <string name="detail_cancel">やめる</string>
     <string name="detail_save">保存</string>
     <string name="detail_saving">保存しています…</string>

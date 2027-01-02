@@ -34,6 +34,8 @@ class MessageEffectTest {
     private val reopenedInList = TasksMessage.Reopened(TaskId("trash"), "ごみを出す", destination = null)
     private val longTitle = TasksMessage.Completed(TaskId("minutes"), "年末の打ち合わせの議事録をまとめて、来週の会議の資料も作る")
     private val failed = TasksMessage.OperationFailed(TaskAction.COMPLETE, AppError.Network)
+    private val deleted = TasksMessage.Deleted(TaskId("milk"), "牛乳と卵を買う", subtaskCount = 0)
+    private val deletedWithSubtasks = TasksMessage.Deleted(TaskId("cleaning"), "大掃除", subtaskCount = 2)
 
     /** 完了の「元に戻す」は、5秒で消える（L3） */
     @Test
@@ -93,6 +95,69 @@ class MessageEffectTest {
         compose.onNodeWithText("「ごみを出す」を未完了に戻しました").assertIsDisplayed()
     }
 
+    /** 削除は、タスク名を出す。サブタスクがあれば、その数も出す（U2） */
+    @Test
+    fun deleted_showsTitleAndSubtaskCount() {
+        show(deleted)
+        compose.onNodeWithText("「牛乳と卵を買う」を削除しました").assertIsDisplayed()
+    }
+
+    @Test
+    fun deletedWithSubtasks_showsCount() {
+        show(deletedWithSubtasks)
+        compose.onNodeWithText("「大掃除」とサブタスク2件を削除しました").assertIsDisplayed()
+    }
+
+    /** 削除の「元に戻す」は、画面では5秒を数えない。消すのは、元に戻せなくなったときの ViewModel（U2） */
+    @Test
+    fun deleted_staysPastFiveSecondsAndUndoes() {
+        show(deleted)
+
+        compose.mainClock.advanceTimeBy(10_000)
+        assertEquals(emptyList<String>(), calls)
+        compose.onNodeWithText("元に戻す").performClick()
+        compose.mainClock.advanceTimeBy(500)
+
+        assertEquals(listOf("undoDeleted milk"), calls)
+    }
+
+    /** 削除の失敗は、理由を添えて伝える。ボタンはない（U2） */
+    @Test
+    fun deleteFailed_showsReasonWithoutButton() {
+        show(TasksMessage.OperationFailed(TaskAction.DELETE, AppError.Network))
+
+        compose.onNodeWithText("削除できませんでした。電波の届くところで、もう一度試してください").assertIsDisplayed()
+        compose.onNodeWithText("元に戻す").assertDoesNotExist()
+    }
+
+    @Test
+    fun moveListFailed_showsReasonWithoutButton() {
+        show(TasksMessage.OperationFailed(TaskAction.MOVE_LIST, AppError.Network))
+
+        compose.onNodeWithText("リストを移せませんでした。電波の届くところで、もう一度試してください").assertIsDisplayed()
+        compose.onNodeWithText("入力に戻る").assertDoesNotExist()
+    }
+
+    @Test
+    fun dueFailed_showsReason() {
+        show(TasksMessage.OperationFailed(TaskAction.CHANGE_DUE, AppError.Network))
+
+        compose.onNodeWithText("期限を変えられませんでした。電波の届くところで、もう一度試してください").assertIsDisplayed()
+    }
+
+    @Test
+    fun revertFailed_showsReason() {
+        show(TasksMessage.OperationFailed(TaskAction.REVERT, AppError.Network))
+
+        compose.onNodeWithText("元に戻せませんでした。電波の届くところで、もう一度試してください").assertIsDisplayed()
+    }
+
+    @Test
+    fun deleted_light() = capture("tasks_message_deleted_light.png", deletedWithSubtasks, darkTheme = false)
+
+    @Test
+    fun deleted_dark() = capture("tasks_message_deleted_dark.png", deletedWithSubtasks, darkTheme = true)
+
     @Test
     fun completed_light() = capture("tasks_message_completed_light.png", completed, darkTheme = false)
 
@@ -150,6 +215,7 @@ class MessageEffectTest {
         )
         val actions = TasksActions(
             undoCompleted = { id -> calls += "undoCompleted ${id.value}" },
+            undoDeleted = { id -> calls += "undoDeleted ${id.value}" },
             messageShown = { calls += "messageShown" },
             reopenDetail = { id, edits -> calls += "reopenDetail ${id.value} ${edits.single()}" },
         )

@@ -29,7 +29,7 @@ import kotlin.time.Instant
 
 /**
  * 架空のタスクを返す仮の BFF。サインインができるまで、画面を動かして確かめるために使う。
- * 変更はアプリが動いている間だけ残る。本物の BffApi をつないだら消す。追加や削除は、画面を作るときに足す。
+ * 変更はアプリが動いている間だけ残る。本物の BffApi をつないだら消す。追加は、画面を作るときに足す。
  */
 internal class SampleBffApi(private val clock: Clock = Clock.System) : BffApi {
     private val mutex = Mutex()
@@ -84,22 +84,46 @@ internal class SampleBffApi(private val clock: Clock = Clock.System) : BffApi {
             changed
         }
 
-    /** 同じリストの中での並べ替えだけ。別のリストへの移動は、画面を作るときに足す */
+    /**
+     * 並べ替えと、別のリストへの移動。別のリストでは一番上の階層になり、サブタスクも一緒に移る（T5）。
+     * 移すときは、移した先の [MoveTaskRequest.previousId] の直後に置く。null なら先頭
+     */
     override suspend fun moveTask(listId: TaskListId, taskId: TaskId, request: MoveTaskRequest): TaskDto = respond {
-        if (request.destinationListId != null) notReady()
         val task = find(taskId)
+        val destination = request.destinationListId?.takeIf { it != task.listId } ?: task.listId
+        val moving = withSubtasksOf(taskId)
+        val moved = task.copy(listId = destination, parentId = if (destination == task.listId) task.parentId else null)
         val others = tasks
-            .filter { it.listId == listId && it.parentId == task.parentId && it.id != taskId }
+            .filter { it.listId == destination && it.parentId == moved.parentId && it.id != taskId }
             .sortedBy { it.position }
         val index = others.indexOfFirst { it.id == request.previousId } + 1
-        val positions = (others.take(index) + task + others.drop(index))
+        val positions = (others.take(index) + moved + others.drop(index))
             .withIndex()
             .associate { (order, sibling) -> sibling.id to positionOf(order) }
-        tasks = tasks.map { it.copy(position = positions[it.id] ?: it.position) }
+        tasks = tasks.map {
+            when {
+                it.id == taskId -> moved.copy(position = positions.getValue(taskId))
+                it.id in moving -> it.copy(listId = destination)
+                else -> it.copy(position = positions[it.id] ?: it.position)
+            }
+        }
         find(taskId)
     }
 
-    override suspend fun deleteTask(listId: TaskListId, taskId: TaskId): Unit = notReady()
+    /** サブタスクも一緒に消える。もう消えていても成功する（T6） */
+    override suspend fun deleteTask(listId: TaskListId, taskId: TaskId): Unit = respond {
+        val deleting = withSubtasksOf(taskId)
+        tasks = tasks.filterNot { it.id in deleting }
+    }
+
+    private fun withSubtasksOf(taskId: TaskId): Set<TaskId> {
+        val found = mutableSetOf(taskId)
+        // 孫まであっても、増えなくなるまで回せばすべて見つかる
+        do {
+            val added = found.addAll(tasks.filter { it.parentId in found }.map { it.id })
+        } while (added)
+        return found
+    }
 
     override suspend fun signIn(serverAuthCode: String): UserDto = notReady()
 

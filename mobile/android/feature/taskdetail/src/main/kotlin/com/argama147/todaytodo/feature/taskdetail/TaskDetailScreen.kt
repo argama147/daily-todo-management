@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
@@ -25,43 +23,35 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
-import com.argama147.todo.shared.model.AppError
 import com.argama147.todo.shared.model.TaskStatus
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.daysUntil
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
@@ -79,6 +69,14 @@ internal fun TaskDetailScreen(
         topBar = {
             TopAppBar(
                 title = {},
+                actions = {
+                    // タスクが見つからないときは出さない。移している間は押せない
+                    if (state is TaskDetailUiState.Content) {
+                        IconButton(onClick = actions.delete, enabled = state.listMove != FieldStatus.Saving) {
+                            Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.detail_delete))
+                        }
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = actions.back) {
                         Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.detail_back))
@@ -128,12 +126,7 @@ private fun DetailContent(state: TaskDetailUiState.Content, actions: TaskDetailA
     ) {
         TitleSection(state, actions)
         DueSection(state, actions, datePickerOpen)
-        LabeledSection(R.string.detail_list_label) {
-            Text(
-                state.listTitle.ifBlank { stringResource(R.string.detail_untitled_list) },
-                style = MaterialTheme.typography.bodyLarge,
-            )
-        }
+        ListSection(state, actions)
         NotesSection(state, actions)
         RelatedSection(state)
         Text(
@@ -342,7 +335,7 @@ private fun RelatedRow(task: RelatedTask, today: LocalDate) {
 }
 
 @Composable
-private fun LabeledSection(@StringRes label: Int, content: @Composable () -> Unit) {
+internal fun LabeledSection(@StringRes label: Int, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             stringResource(label),
