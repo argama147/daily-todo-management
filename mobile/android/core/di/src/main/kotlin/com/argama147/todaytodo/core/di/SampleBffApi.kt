@@ -29,10 +29,11 @@ import kotlin.time.Instant
 
 /**
  * 架空のタスクを返す仮の BFF。サインインができるまで、画面を動かして確かめるために使う。
- * 変更はアプリが動いている間だけ残る。本物の BffApi をつないだら消す。追加は、画面を作るときに足す。
+ * 変更はアプリが動いている間だけ残る。本物の BffApi をつないだら消す。
  */
 internal class SampleBffApi(private val clock: Clock = Clock.System) : BffApi {
     private val mutex = Mutex()
+    private var created = 0
     private var tasks: List<TaskDto> = clock.now().let { now ->
         sampleTasks.mapIndexed { index, task -> task.toDto(index, now) }
     }
@@ -65,7 +66,34 @@ internal class SampleBffApi(private val clock: Clock = Clock.System) : BffApi {
 
     override suspend fun getTaskLists(): List<TaskListDto> = notReady()
 
-    override suspend fun createTask(listId: TaskListId, request: CreateTaskRequest): TaskDto = notReady()
+    /**
+     * リストの先頭に入れる。ほかのタスクは1つずつ後ろにずらす。
+     * タイトルに「失敗テスト」を含むときだけ、Network で失敗させる（実機で追加の失敗の動きを見るため）
+     */
+    override suspend fun createTask(listId: TaskListId, request: CreateTaskRequest): TaskDto = respond {
+        if (FAILING_TITLE in request.title) throw AppException(AppError.Network)
+        if (sampleLists.none { it == listId.value }) throw AppException(AppError.NotFound)
+        val now = clock.now()
+        created++
+        val task = TaskDto(
+            id = TaskId("sample-new-$created"),
+            listId = listId,
+            title = request.title,
+            notes = request.notes,
+            status = TaskStatusDto.NEEDS_ACTION,
+            due = request.due,
+            completedAt = null,
+            parentId = null,
+            position = positionOf(0),
+            updatedAt = now,
+            etag = "",
+            webViewLink = null,
+        )
+        val siblings = tasks.filter { it.listId == listId && it.parentId == null }.sortedBy { it.position }
+        val shifted = siblings.withIndex().associate { (order, sibling) -> sibling.id to positionOf(order + 1) }
+        tasks = listOf(task) + tasks.map { shifted[it.id]?.let { position -> it.copy(position = position) } ?: it }
+        task
+    }
 
     override suspend fun updateTask(listId: TaskListId, taskId: TaskId, request: UpdateTaskRequest): TaskDto =
         respond {
@@ -152,6 +180,9 @@ internal class SampleBffApi(private val clock: Clock = Clock.System) : BffApi {
 
         /** Google の position と同じ桁数 */
         const val POSITION_LENGTH = 20
+
+        /** 含むタイトルの追加は Network で失敗させる */
+        const val FAILING_TITLE = "失敗テスト"
     }
 }
 
